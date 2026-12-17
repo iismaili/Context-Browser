@@ -1,0 +1,14 @@
+# Faz raporu — PXX
+- Tarih / branch / commit:
+- Görev ID / owner / dependency:
+- Durum: NOT_STARTED | IN_PROGRESS | BLOCKED | DONE
+- Değişen dosyalar (özet):
+- Karar / neden / ADR:
+- Test komutları, gerçek exit code ve rapor yolu:
+- Performans baseline / after / fixture / cihaz:
+- Güvenlik + erişilebilirlik kontrolü:
+- Başarısız/çalıştırılmayan testler ve neden:
+- Mock/real entegrasyon ayrımı:
+- Açık risk ve sonraki tek görev:
+- Ekip review ve kanıt (yoksa pending):
+- Faz kapısı: PASS / FAIL / BLOCKED; neden:
