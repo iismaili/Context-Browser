@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Context Browser</title>
+    <link rel="stylesheet" href="./main.css" />
+  </head>
+  <body>
+    <header id="browser-chrome" class="browser-chrome">
+      <div class="tab-strip">
+        <div id="tab-list" class="tab-list" role="tablist" aria-label="Açık sekmeler"></div>
+        <button
+          id="new-tab-btn"
+          class="icon-btn new-tab-btn"
+          type="button"
+          aria-label="Yeni sekme aç"
+          title="Yeni sekme (Ctrl+T)"
+        >
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
+            <path
+              d="M8 2.5v11M2.5 8h11"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+      </div>
+
+      <div class="nav-row">
+        <div
+          id="nav-toolbar"
+          class="nav-controls"
+          role="toolbar"
+          focusgroup="toolbar wrap"
+          aria-label="Sayfa gezinme kontrolleri"
+        >
+          <div class="nav-group" role="group" aria-label="Geçmiş ve yenileme">
+            <button
+              id="back-btn"
+              class="icon-btn"
+              type="button"
+              aria-label="Geri"
+              aria-disabled="true"
+              title="Geri (Alt+Sol)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15">
+                <path
+                  d="M10.5 3.5L6 8l4.5 4.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+            <button
+              id="forward-btn"
+              class="icon-btn"
+              type="button"
+              aria-label="İleri"
+              aria-disabled="true"
+              title="İleri (Alt+Sağ)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15">
+                <path
+                  d="M5.5 3.5L10 8l-4.5 4.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+            <button
+              id="reload-btn"
+              class="icon-btn"
+              type="button"
+              aria-label="Yenile"
+              aria-disabled="true"
+              title="Yenile (Ctrl+R)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15">
+                <path
+                  d="M13 8a5 5 0 1 1-1.35-3.4M13 2.5v2.75h-2.75"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <form id="address-form" class="address-form" novalidate>
+          <label class="visually-hidden" for="address-input">Web adresi (URL)</label>
+          <input
+            id="address-input"
+            class="address-input"
+            type="text"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="https://example.com"
+            aria-describedby="feedback-banner"
+          />
+          <button id="go-btn" class="go-btn" type="submit" aria-label="Adrese git" title="Git">
+            Git
+          </button>
+        </form>
+      </div>
+
+      <progress
+        id="loading-bar"
+        class="loading-bar"
+        aria-label="Sayfa yükleniyor"
+        hidden
+      ></progress>
+
+      <div id="feedback-banner" class="feedback-banner" role="alert" aria-live="polite" hidden>
+        <span id="feedback-text" class="feedback-text"></span>
+        <button
+          id="feedback-dismiss"
+          class="feedback-dismiss"
+          type="button"
+          aria-label="Bildirimi kapat"
+        >
+          ×
+        </button>
+      </div>
+    </header>
+
+    <main id="empty-state" class="empty-state" hidden>
+      <div class="empty-card">
+        <h1>Açık sekme yok</h1>
+        <p>Gezinmeye başlamak için yeni bir sekme açın.</p>
+        <button id="empty-new-tab-btn" class="primary-btn" type="button">Yeni Sekme Aç</button>
+      </div>
+    </main>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

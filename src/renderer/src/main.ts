@@ -1,0 +1,461 @@
+import type { TabSnapshot, TabsStateSnapshot } from '../../shared/ipc-contracts';
+
+const chromeEl = document.getElementById('browser-chrome');
+const tabListEl = document.getElementById('tab-list');
+const newTabBtn = document.getElementById('new-tab-btn');
+const navToolbarEl = document.getElementById('nav-toolbar');
+const backBtn = document.getElementById('back-btn');
+const forwardBtn = document.getElementById('forward-btn');
+const reloadBtn = document.getElementById('reload-btn');
+const addressForm = document.getElementById('address-form');
+const addressInput = document.getElementById('address-input') as HTMLInputElement | null;
+const loadingBar = document.getElementById('loading-bar');
+const feedbackBanner = document.getElementById('feedback-banner');
+const feedbackText = document.getElementById('feedback-text');
+const feedbackDismiss = document.getElementById('feedback-dismiss');
+const emptyState = document.getElementById('empty-state');
+const emptyNewTabBtn = document.getElementById('empty-new-tab-btn');
+
+let currentState: TabsStateSnapshot = { tabs: [], activeTabId: null };
+let localValidationError: string | null = null;
+let lastSyncedTabId: string | null = null;
+let lastSyncedUrl = '';
+let draggedTabId: string | null = null;
+let lastReportedChromeHeight = 0;
+
+function getActiveTab(): TabSnapshot | undefined {
+  if (!currentState.activeTabId) {
+    return undefined;
+  }
+  return currentState.tabs.find((tab) => tab.id === currentState.activeTabId);
+}
+
+function setAriaDisabled(element: HTMLElement | null, disabled: boolean): void {
+  if (!element) {
+    return;
+  }
+  element.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+}
+
+function isAriaDisabled(element: HTMLElement | null): boolean {
+  return element?.getAttribute('aria-disabled') === 'true';
+}
+
+function syncChromeHeight(): void {
+  if (!chromeEl || !window.contextBrowser) {
+    return;
+  }
+  const height = Math.round(chromeEl.getBoundingClientRect().height);
+  if (height >= 48 && height <= 240 && height !== lastReportedChromeHeight) {
+    lastReportedChromeHeight = height;
+    void window.contextBrowser.layout.setChromeHeight(height);
+  }
+}
+
+function showFeedback(message: string | null): void {
+  if (!feedbackBanner || !feedbackText || !addressInput) {
+    return;
+  }
+  if (!message) {
+    feedbackBanner.hidden = true;
+    feedbackText.textContent = '';
+    addressInput.removeAttribute('aria-invalid');
+  } else {
+    feedbackText.textContent = message;
+    feedbackBanner.hidden = false;
+    addressInput.setAttribute('aria-invalid', 'true');
+  }
+  syncChromeHeight();
+}
+
+function renderTabs(): void {
+  if (!tabListEl) {
+    return;
+  }
+
+  const focusedTabId =
+    document.activeElement instanceof HTMLElement
+      ? (document.activeElement.dataset['tabSelectId'] ?? null)
+      : null;
+
+  tabListEl.replaceChildren();
+
+  currentState.tabs.forEach((tab, index) => {
+    const isActive = tab.id === currentState.activeTabId;
+
+    const tabItem = document.createElement('div');
+    tabItem.className = 'tab-item';
+    tabItem.dataset['active'] = isActive ? 'true' : 'false';
+    tabItem.dataset['tabId'] = tab.id;
+    tabItem.draggable = true;
+
+    tabItem.addEventListener('dragstart', (event) => {
+      draggedTabId = tab.id;
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', tab.id);
+      }
+    });
+
+    tabItem.addEventListener('dragover', (event) => {
+      if (!draggedTabId || draggedTabId === tab.id) {
+        return;
+      }
+      event.preventDefault();
+      tabItem.classList.add('drag-over');
+    });
+
+    tabItem.addEventListener('dragleave', () => {
+      tabItem.classList.remove('drag-over');
+    });
+
+    tabItem.addEventListener('drop', (event) => {
+      event.preventDefault();
+      tabItem.classList.remove('drag-over');
+      if (draggedTabId && draggedTabId !== tab.id) {
+        const sourceId = draggedTabId;
+        draggedTabId = null;
+        void window.contextBrowser.tabs.reorder(sourceId, index);
+      }
+    });
+
+    tabItem.addEventListener('dragend', () => {
+      draggedTabId = null;
+      tabItem.classList.remove('drag-over');
+    });
+
+    const selectBtn = document.createElement('button');
+    selectBtn.type = 'button';
+    selectBtn.className = 'tab-select-btn';
+    selectBtn.setAttribute('role', 'tab');
+    selectBtn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    selectBtn.tabIndex = isActive ? 0 : -1;
+    selectBtn.dataset['tabSelectId'] = tab.id;
+    selectBtn.title = tab.title;
+
+    if (tab.isLoading) {
+      const spinner = document.createElement('span');
+      spinner.className = 'tab-spinner';
+      spinner.setAttribute('aria-hidden', 'true');
+      selectBtn.append(spinner);
+    }
+
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'tab-title';
+    titleSpan.textContent = tab.title;
+    selectBtn.append(titleSpan);
+
+    selectBtn.addEventListener('click', () => {
+      localValidationError = null;
+      void window.contextBrowser.tabs.activate(tab.id);
+    });
+
+    selectBtn.addEventListener('keydown', (event) => {
+      handleTabKeydown(event, index, tab.id);
+    });
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'tab-close-btn';
+    closeBtn.setAttribute('aria-label', `${tab.title} sekmesini kapat`);
+    closeBtn.title = 'Sekmeyi kapat';
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      localValidationError = null;
+      void window.contextBrowser.tabs.close(tab.id);
+    });
+
+    tabItem.append(selectBtn, closeBtn);
+    tabListEl.append(tabItem);
+
+    if (isActive) {
+      selectBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    if (focusedTabId && focusedTabId === tab.id) {
+      selectBtn.focus();
+    }
+  });
+}
+
+function handleTabKeydown(event: KeyboardEvent, index: number, tabId: string): void {
+  const count = currentState.tabs.length;
+  if (count === 0) {
+    return;
+  }
+
+  if (event.altKey && event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    event.preventDefault();
+    const targetIndex =
+      event.key === 'ArrowLeft' ? Math.max(0, index - 1) : Math.min(count - 1, index + 1);
+    if (targetIndex !== index) {
+      void window.contextBrowser.tabs.reorder(tabId, targetIndex);
+    }
+    return;
+  }
+
+  let nextIndex: number | null = null;
+  if (event.key === 'ArrowRight') {
+    nextIndex = (index + 1) % count;
+  } else if (event.key === 'ArrowLeft') {
+    nextIndex = (index - 1 + count) % count;
+  } else if (event.key === 'Home') {
+    nextIndex = 0;
+  } else if (event.key === 'End') {
+    nextIndex = count - 1;
+  } else if (event.key === 'Delete') {
+    event.preventDefault();
+    void window.contextBrowser.tabs.close(tabId);
+    return;
+  }
+
+  if (nextIndex !== null) {
+    event.preventDefault();
+    const targetTab = currentState.tabs[nextIndex];
+    if (targetTab) {
+      const targetBtn = tabListEl?.querySelector<HTMLButtonElement>(
+        `[data-tab-select-id="${CSS.escape(targetTab.id)}"]`,
+      );
+      targetBtn?.focus();
+      void window.contextBrowser.tabs.activate(targetTab.id);
+    }
+  }
+}
+
+function renderControls(): void {
+  const activeTab = getActiveTab();
+  const hasActiveTab = Boolean(activeTab);
+
+  setAriaDisabled(backBtn, !activeTab?.canGoBack);
+  setAriaDisabled(forwardBtn, !activeTab?.canGoForward);
+  setAriaDisabled(reloadBtn, !hasActiveTab);
+
+  if (loadingBar) {
+    loadingBar.hidden = !activeTab?.isLoading;
+  }
+
+  if (emptyState) {
+    emptyState.hidden = hasActiveTab;
+  }
+
+  if (addressInput) {
+    const isEditing = document.activeElement === addressInput;
+    if (!activeTab) {
+      if (!isEditing) {
+        addressInput.value = '';
+      }
+      lastSyncedTabId = null;
+      lastSyncedUrl = '';
+    } else if (
+      activeTab.id !== lastSyncedTabId ||
+      (!isEditing && activeTab.url !== lastSyncedUrl)
+    ) {
+      addressInput.value = activeTab.url;
+      lastSyncedTabId = activeTab.id;
+      lastSyncedUrl = activeTab.url;
+    }
+  }
+
+  const effectiveError = localValidationError ?? activeTab?.loadError ?? null;
+  showFeedback(effectiveError);
+}
+
+function applyState(state: TabsStateSnapshot): void {
+  currentState = state;
+  renderTabs();
+  renderControls();
+}
+
+function installToolbarKeyboardFallback(): void {
+  if (!navToolbarEl || 'focusGroup' in HTMLElement.prototype) {
+    return;
+  }
+  const items = Array.from(navToolbarEl.querySelectorAll<HTMLButtonElement>('button'));
+  items.forEach((btn, i) => {
+    btn.tabIndex = i === 0 ? 0 : -1;
+  });
+
+  navToolbarEl.addEventListener('focusin', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLButtonElement && items.includes(target)) {
+      items.forEach((btn) => {
+        btn.tabIndex = btn === target ? 0 : -1;
+      });
+    }
+  });
+
+  navToolbarEl.addEventListener('keydown', (event) => {
+    const activeIndex = items.findIndex((btn) => btn === document.activeElement);
+    if (activeIndex === -1) {
+      return;
+    }
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (activeIndex + 1) % items.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (activeIndex - 1 + items.length) % items.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = items.length - 1;
+    }
+    if (nextIndex !== null) {
+      event.preventDefault();
+      items[nextIndex]?.focus();
+    }
+  });
+}
+
+function wireEvents(): void {
+  newTabBtn?.addEventListener('click', () => {
+    localValidationError = null;
+    void window.contextBrowser.tabs.create().then((result) => {
+      if (!result.ok) {
+        localValidationError = result.error.message;
+        renderControls();
+      }
+    });
+  });
+
+  emptyNewTabBtn?.addEventListener('click', () => {
+    localValidationError = null;
+    void window.contextBrowser.tabs.create();
+  });
+
+  backBtn?.addEventListener('click', () => {
+    if (isAriaDisabled(backBtn) || !currentState.activeTabId) {
+      return;
+    }
+    localValidationError = null;
+    void window.contextBrowser.tabs.goBack(currentState.activeTabId);
+  });
+
+  forwardBtn?.addEventListener('click', () => {
+    if (isAriaDisabled(forwardBtn) || !currentState.activeTabId) {
+      return;
+    }
+    localValidationError = null;
+    void window.contextBrowser.tabs.goForward(currentState.activeTabId);
+  });
+
+  reloadBtn?.addEventListener('click', () => {
+    if (isAriaDisabled(reloadBtn) || !currentState.activeTabId) {
+      return;
+    }
+    localValidationError = null;
+    void window.contextBrowser.tabs.reload(currentState.activeTabId);
+  });
+
+  feedbackDismiss?.addEventListener('click', () => {
+    localValidationError = null;
+    showFeedback(null);
+  });
+
+  addressInput?.addEventListener('focus', () => {
+    addressInput.select();
+  });
+
+  addressForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!addressInput) {
+      return;
+    }
+
+    const rawUrl = addressInput.value;
+    localValidationError = null;
+
+    if (!currentState.activeTabId) {
+      void window.contextBrowser.tabs.create(rawUrl).then((result) => {
+        if (!result.ok) {
+          localValidationError = result.error.message;
+          renderControls();
+        }
+      });
+      return;
+    }
+
+    void window.contextBrowser.tabs.navigate(currentState.activeTabId, rawUrl).then((result) => {
+      if (!result.ok) {
+        localValidationError = result.error.message;
+        renderControls();
+      } else {
+        addressInput.value = result.data.url;
+        lastSyncedUrl = result.data.url;
+        addressInput.blur();
+      }
+    });
+  });
+
+  window.addEventListener('keydown', (event) => {
+    const primaryMod = event.ctrlKey || event.metaKey;
+
+    if (primaryMod && event.key.toLowerCase() === 'l') {
+      event.preventDefault();
+      addressInput?.focus();
+      addressInput?.select();
+    } else if (primaryMod && event.key.toLowerCase() === 't') {
+      event.preventDefault();
+      localValidationError = null;
+      void window.contextBrowser.tabs.create();
+    } else if (primaryMod && event.key.toLowerCase() === 'w') {
+      if (currentState.activeTabId) {
+        event.preventDefault();
+        localValidationError = null;
+        void window.contextBrowser.tabs.close(currentState.activeTabId);
+      }
+    } else if ((primaryMod && event.key.toLowerCase() === 'r') || event.key === 'F5') {
+      if (currentState.activeTabId) {
+        event.preventDefault();
+        localValidationError = null;
+        void window.contextBrowser.tabs.reload(currentState.activeTabId);
+      }
+    } else if (event.altKey && !event.shiftKey && event.key === 'ArrowLeft') {
+      if (currentState.activeTabId && !isAriaDisabled(backBtn)) {
+        event.preventDefault();
+        void window.contextBrowser.tabs.goBack(currentState.activeTabId);
+      }
+    } else if (event.altKey && !event.shiftKey && event.key === 'ArrowRight') {
+      if (currentState.activeTabId && !isAriaDisabled(forwardBtn)) {
+        event.preventDefault();
+        void window.contextBrowser.tabs.goForward(currentState.activeTabId);
+      }
+    }
+  });
+}
+
+function bootstrap(): void {
+  if (!window.contextBrowser) {
+    showFeedback('Tarayıcı arayüz köprüsü başlatılamadı.');
+    return;
+  }
+
+  installToolbarKeyboardFallback();
+  wireEvents();
+
+  if (chromeEl && typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => {
+      syncChromeHeight();
+    });
+    observer.observe(chromeEl);
+  }
+  syncChromeHeight();
+
+  const unsubscribe = window.contextBrowser.tabs.onUpdated((state) => {
+    applyState(state);
+  });
+
+  window.addEventListener('beforeunload', () => {
+    unsubscribe();
+  });
+
+  void window.contextBrowser.tabs.getAll().then((result) => {
+    if (result.ok) {
+      applyState(result.data);
+    } else {
+      localValidationError = result.error.message;
+      renderControls();
+    }
+  });
+}
+
+bootstrap();
