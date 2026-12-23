@@ -1,0 +1,548 @@
+import { createHash } from 'node:crypto';
+import {
+  MAX_SEARCH_RESULTS,
+  sanitizeSourceCandidate,
+  type ConnectionStatus,
+  type FailureCode,
+  type SearchProviderId,
+  type Source,
+} from '../../shared/context-contracts';
+import { createLogger, sanitizeErrorMessage } from '../../shared/logger';
+import { isAllowedNavigationUrl } from '../browser/url';
+
+const logger = createLogger('search-providers');
+
+export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
+
+export interface SearchQueryOptions {
+  maxResults?: number;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export class SearchProviderError extends Error {
+  public readonly code: FailureCode;
+  public readonly retryable: boolean;
+
+  public constructor(code: FailureCode, message: string, retryable: boolean) {
+    super(message);
+    this.name = 'SearchProviderError';
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
+
+export interface SearchProvider {
+  readonly id: SearchProviderId;
+  isConfigured(): boolean;
+  search(query: string, options?: SearchQueryOptions): Promise<Source[]>;
+  testConnection(signal?: AbortSignal): Promise<{ status: ConnectionStatus; latencyMs: number }>;
+}
+
+export interface RawProviderResultItem {
+  title: unknown;
+  url: unknown;
+  snippet: unknown;
+}
+
+export function normalizeProviderResults(
+  items: readonly RawProviderResultItem[],
+  maxResults = MAX_SEARCH_RESULTS,
+): Source[] {
+  const cap = Math.min(MAX_SEARCH_RESULTS, Math.max(1, Math.floor(maxResults)));
+  const seenUrls = new Set<string>();
+  const normalized: Source[] = [];
+
+  for (const item of items) {
+    if (normalized.length >= cap) {
+      break;
+    }
+    const candidate = sanitizeSourceCandidate(item, 'src_temp');
+    if (!candidate) {
+      continue;
+    }
+    const dedupeKey = candidate.url.toLowerCase();
+    if (seenUrls.has(dedupeKey)) {
+      continue;
+    }
+    seenUrls.add(dedupeKey);
+
+    const urlHash = createHash('sha256').update(dedupeKey).digest('hex').slice(0, 10);
+    normalized.push({
+      ...candidate,
+      id: `src_${normalized.length + 1}_${urlHash}`,
+    });
+  }
+
+  return normalized;
+}
+
+export async function executeBoundedFetch(
+  fetchImpl: FetchLike,
+  url: URL,
+  init: RequestInit,
+  timeoutMs: number,
+  externalSignal?: AbortSignal,
+): Promise<Response> {
+  if (externalSignal?.aborted) {
+    throw new SearchProviderError('CANCELLED', 'Arama isteği iptal edildi.', false);
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = (): void => {
+    controller.abort();
+  };
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  const timer = setTimeout(
+    () => {
+      timedOut = true;
+      controller.abort();
+    },
+    Math.max(250, timeoutMs),
+  );
+
+  try {
+    return await fetchImpl(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (error: unknown) {
+    if (externalSignal?.aborted) {
+      throw new SearchProviderError('CANCELLED', 'Arama isteği iptal edildi.', false);
+    }
+    if (timedOut) {
+      throw new SearchProviderError('TIMEOUT', 'Arama sağlayıcısı zaman aşımına uğradı.', true);
+    }
+    logger.warn('Search provider network request failed', {
+      reason: sanitizeErrorMessage(error),
+    });
+    throw new SearchProviderError('OFFLINE', 'Arama sağlayıcısına ağ bağlantısı kurulamadı.', true);
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+function mapHttpErrorStatus(status: number): SearchProviderError {
+  if (status === 401 || status === 403) {
+    return new SearchProviderError(
+      'PROVIDER_AUTH',
+      'Arama sağlayıcısı kimlik doğrulaması başarısız oldu.',
+      false,
+    );
+  }
+  if (status === 429) {
+    return new SearchProviderError(
+      'RATE_LIMIT',
+      'Arama sağlayıcısı istek sınırına ulaşıldı.',
+      true,
+    );
+  }
+  if (status >= 500) {
+    return new SearchProviderError(
+      'UNAVAILABLE',
+      'Arama sağlayıcısı geçici olarak hizmet veremiyor.',
+      true,
+    );
+  }
+  return new SearchProviderError(
+    'UNAVAILABLE',
+    'Arama sağlayıcısı beklenmeyen bir yanıt döndürdü.',
+    false,
+  );
+}
+
+function statusFromProviderError(error: unknown): ConnectionStatus {
+  if (error instanceof SearchProviderError) {
+    if (error.code === 'PROVIDER_AUTH') {
+      return 'auth_error';
+    }
+    if (error.code === 'RATE_LIMIT') {
+      return 'rate_limited';
+    }
+    if (error.code === 'TIMEOUT') {
+      return 'degraded';
+    }
+  }
+  return 'unavailable';
+}
+
+export interface BraveSearchProviderOptions {
+  getApiKey: () => string | null | undefined;
+  endpoint?: string;
+  fetchImpl?: FetchLike;
+  defaultTimeoutMs?: number;
+}
+
+export class BraveSearchProvider implements SearchProvider {
+  public readonly id: SearchProviderId = 'brave';
+  private readonly getApiKey: () => string | null | undefined;
+  private readonly endpoint: string;
+  private readonly fetchImpl: FetchLike;
+  private readonly defaultTimeoutMs: number;
+
+  public constructor(options: BraveSearchProviderOptions) {
+    this.getApiKey = options.getApiKey;
+    this.endpoint = options.endpoint ?? 'https://api.search.brave.com/res/v1/web/search';
+    this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    this.defaultTimeoutMs = options.defaultTimeoutMs ?? 5000;
+  }
+
+  public isConfigured(): boolean {
+    const key = this.getApiKey();
+    return (
+      typeof key === 'string' && key.trim().length > 0 && isAllowedNavigationUrl(this.endpoint)
+    );
+  }
+
+  public async search(query: string, options: SearchQueryOptions = {}): Promise<Source[]> {
+    const apiKey = this.getApiKey()?.trim();
+    if (!apiKey) {
+      throw new SearchProviderError(
+        'PROVIDER_AUTH',
+        'Brave Search API anahtarı yapılandırılmamış.',
+        false,
+      );
+    }
+    if (!isAllowedNavigationUrl(this.endpoint)) {
+      throw new SearchProviderError('INVALID_INPUT', 'Brave Search uç noktası geçersiz.', false);
+    }
+
+    const maxResults = Math.min(MAX_SEARCH_RESULTS, options.maxResults ?? MAX_SEARCH_RESULTS);
+    const url = new URL(this.endpoint);
+    url.searchParams.set('q', query);
+    url.searchParams.set('count', String(maxResults));
+
+    const response = await executeBoundedFetch(
+      this.fetchImpl,
+      url,
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'X-Subscription-Token': apiKey,
+        },
+      },
+      options.timeoutMs ?? this.defaultTimeoutMs,
+      options.signal,
+    );
+
+    if (!response.ok) {
+      throw mapHttpErrorStatus(response.status);
+    }
+
+    const body: unknown = await response.json();
+    const rawResults = extractNestedArray(body, ['web', 'results']);
+    const candidates: RawProviderResultItem[] = rawResults.map((entry) => ({
+      title: entry['title'],
+      url: entry['url'],
+      snippet: entry['description'] ?? entry['snippet'] ?? '',
+    }));
+
+    return normalizeProviderResults(candidates, maxResults);
+  }
+
+  public async testConnection(
+    signal?: AbortSignal,
+  ): Promise<{ status: ConnectionStatus; latencyMs: number }> {
+    const started = performance.now();
+    if (!this.isConfigured()) {
+      return { status: 'unavailable', latencyMs: 0 };
+    }
+    try {
+      const searchOpts: SearchQueryOptions = { maxResults: 1, timeoutMs: 3500 };
+      if (signal) {
+        searchOpts.signal = signal;
+      }
+      await this.search('context browser health check', searchOpts);
+      return { status: 'ok', latencyMs: Math.round(performance.now() - started) };
+    } catch (error: unknown) {
+      return {
+        status: statusFromProviderError(error),
+        latencyMs: Math.round(performance.now() - started),
+      };
+    }
+  }
+}
+
+export interface SearxngSearchProviderOptions {
+  getBaseUrl: () => string | null | undefined;
+  fetchImpl?: FetchLike;
+  defaultTimeoutMs?: number;
+}
+
+export class SearxngSearchProvider implements SearchProvider {
+  public readonly id: SearchProviderId = 'searxng';
+  private readonly getBaseUrl: () => string | null | undefined;
+  private readonly fetchImpl: FetchLike;
+  private readonly defaultTimeoutMs: number;
+
+  public constructor(options: SearxngSearchProviderOptions) {
+    this.getBaseUrl = options.getBaseUrl;
+    this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    this.defaultTimeoutMs = options.defaultTimeoutMs ?? 5000;
+  }
+
+  public isConfigured(): boolean {
+    const baseUrl = this.getBaseUrl()?.trim();
+    return typeof baseUrl === 'string' && isAllowedNavigationUrl(baseUrl);
+  }
+
+  public async search(query: string, options: SearchQueryOptions = {}): Promise<Source[]> {
+    const baseUrl = this.getBaseUrl()?.trim();
+    if (!baseUrl || !isAllowedNavigationUrl(baseUrl)) {
+      throw new SearchProviderError(
+        'UNAVAILABLE',
+        'SearXNG sunucu adresi yapılandırılmamış veya geçersiz.',
+        false,
+      );
+    }
+
+    const maxResults = Math.min(MAX_SEARCH_RESULTS, options.maxResults ?? MAX_SEARCH_RESULTS);
+    const url = new URL('/search', baseUrl);
+    url.searchParams.set('q', query);
+    url.searchParams.set('format', 'json');
+
+    const response = await executeBoundedFetch(
+      this.fetchImpl,
+      url,
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+        },
+      },
+      options.timeoutMs ?? this.defaultTimeoutMs,
+      options.signal,
+    );
+
+    if (!response.ok) {
+      throw mapHttpErrorStatus(response.status);
+    }
+
+    const body: unknown = await response.json();
+    const rawResults = extractNestedArray(body, ['results']);
+    const candidates: RawProviderResultItem[] = rawResults.map((entry) => ({
+      title: entry['title'],
+      url: entry['url'],
+      snippet: entry['content'] ?? entry['snippet'] ?? '',
+    }));
+
+    return normalizeProviderResults(candidates, maxResults);
+  }
+
+  public async testConnection(
+    signal?: AbortSignal,
+  ): Promise<{ status: ConnectionStatus; latencyMs: number }> {
+    const started = performance.now();
+    if (!this.isConfigured()) {
+      return { status: 'unavailable', latencyMs: 0 };
+    }
+    try {
+      const searchOpts: SearchQueryOptions = { maxResults: 1, timeoutMs: 3500 };
+      if (signal) {
+        searchOpts.signal = signal;
+      }
+      await this.search('context browser health check', searchOpts);
+      return { status: 'ok', latencyMs: Math.round(performance.now() - started) };
+    } catch (error: unknown) {
+      return {
+        status: statusFromProviderError(error),
+        latencyMs: Math.round(performance.now() - started),
+      };
+    }
+  }
+}
+
+export interface SerpApiSearchProviderOptions {
+  getApiKey: () => string | null | undefined;
+  endpoint?: string;
+  fetchImpl?: FetchLike;
+  defaultTimeoutMs?: number;
+}
+
+export class SerpApiSearchProvider implements SearchProvider {
+  public readonly id: SearchProviderId = 'serpapi';
+  private readonly getApiKey: () => string | null | undefined;
+  private readonly endpoint: string;
+  private readonly fetchImpl: FetchLike;
+  private readonly defaultTimeoutMs: number;
+
+  public constructor(options: SerpApiSearchProviderOptions) {
+    this.getApiKey = options.getApiKey;
+    this.endpoint = options.endpoint ?? 'https://serpapi.com/search.json';
+    this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    this.defaultTimeoutMs = options.defaultTimeoutMs ?? 5500;
+  }
+
+  public isConfigured(): boolean {
+    const key = this.getApiKey();
+    return (
+      typeof key === 'string' && key.trim().length > 0 && isAllowedNavigationUrl(this.endpoint)
+    );
+  }
+
+  public async search(query: string, options: SearchQueryOptions = {}): Promise<Source[]> {
+    const apiKey = this.getApiKey()?.trim();
+    if (!apiKey) {
+      throw new SearchProviderError('PROVIDER_AUTH', 'SerpApi anahtarı yapılandırılmamış.', false);
+    }
+    if (!isAllowedNavigationUrl(this.endpoint)) {
+      throw new SearchProviderError('INVALID_INPUT', 'SerpApi uç noktası geçersiz.', false);
+    }
+
+    const maxResults = Math.min(MAX_SEARCH_RESULTS, options.maxResults ?? MAX_SEARCH_RESULTS);
+    const url = new URL(this.endpoint);
+    url.searchParams.set('q', query);
+    url.searchParams.set('num', String(maxResults));
+    url.searchParams.set('api_key', apiKey);
+
+    const response = await executeBoundedFetch(
+      this.fetchImpl,
+      url,
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+        },
+      },
+      options.timeoutMs ?? this.defaultTimeoutMs,
+      options.signal,
+    );
+
+    if (!response.ok) {
+      throw mapHttpErrorStatus(response.status);
+    }
+
+    const body: unknown = await response.json();
+    const rawResults = extractNestedArray(body, ['organic_results']);
+    const candidates: RawProviderResultItem[] = rawResults.map((entry) => ({
+      title: entry['title'],
+      url: entry['link'] ?? entry['url'],
+      snippet: entry['snippet'] ?? '',
+    }));
+
+    return normalizeProviderResults(candidates, maxResults);
+  }
+
+  public async testConnection(
+    signal?: AbortSignal,
+  ): Promise<{ status: ConnectionStatus; latencyMs: number }> {
+    const started = performance.now();
+    if (!this.isConfigured()) {
+      return { status: 'unavailable', latencyMs: 0 };
+    }
+    try {
+      const searchOpts: SearchQueryOptions = { maxResults: 1, timeoutMs: 3500 };
+      if (signal) {
+        searchOpts.signal = signal;
+      }
+      await this.search('context browser health check', searchOpts);
+      return { status: 'ok', latencyMs: Math.round(performance.now() - started) };
+    } catch (error: unknown) {
+      return {
+        status: statusFromProviderError(error),
+        latencyMs: Math.round(performance.now() - started),
+      };
+    }
+  }
+}
+
+export class SearchProviderChain {
+  private readonly providers = new Map<SearchProviderId, SearchProvider>();
+  private priorityOrder: SearchProviderId[];
+
+  public constructor(providers: readonly SearchProvider[], priorityOrder?: SearchProviderId[]) {
+    for (const provider of providers) {
+      this.providers.set(provider.id, provider);
+    }
+    this.priorityOrder = priorityOrder
+      ? [...priorityOrder]
+      : providers.map((provider) => provider.id);
+  }
+
+  public setPriorityOrder(order: readonly SearchProviderId[]): void {
+    this.priorityOrder = [...order];
+  }
+
+  public getProvider(id: SearchProviderId): SearchProvider | undefined {
+    return this.providers.get(id);
+  }
+
+  public hasConfiguredProvider(): boolean {
+    return this.getOrderedConfiguredProviders().length > 0;
+  }
+
+  public async search(query: string, options: SearchQueryOptions = {}): Promise<Source[]> {
+    const activeProviders = this.getOrderedConfiguredProviders();
+    if (activeProviders.length === 0) {
+      throw new SearchProviderError(
+        'UNAVAILABLE',
+        'Etkinleştirilmiş bir arama sağlayıcısı bulunamadı.',
+        false,
+      );
+    }
+
+    let lastError: SearchProviderError | null = null;
+    for (const provider of activeProviders) {
+      try {
+        return await provider.search(query, options);
+      } catch (error: unknown) {
+        if (error instanceof SearchProviderError && error.code === 'CANCELLED') {
+          throw error;
+        }
+        lastError =
+          error instanceof SearchProviderError
+            ? error
+            : new SearchProviderError(
+                'INTERNAL',
+                'Arama sağlayıcısı işlenirken beklenmeyen bir hata oluştu.',
+                false,
+              );
+        logger.warn('Search provider failed, attempting next fallback provider if available', {
+          providerId: provider.id,
+          code: lastError.code,
+        });
+      }
+    }
+
+    throw (
+      lastError ??
+      new SearchProviderError('UNAVAILABLE', 'Arama sağlayıcıları yanıt vermedi.', true)
+    );
+  }
+
+  private getOrderedConfiguredProviders(): SearchProvider[] {
+    const result: SearchProvider[] = [];
+    for (const id of this.priorityOrder) {
+      const provider = this.providers.get(id);
+      if (provider && provider.isConfigured()) {
+        result.push(provider);
+      }
+    }
+    return result;
+  }
+}
+
+function extractNestedArray(
+  root: unknown,
+  pathSegments: readonly string[],
+): Record<string, unknown>[] {
+  let cursor: unknown = root;
+  for (const key of pathSegments) {
+    if (typeof cursor !== 'object' || cursor === null || Array.isArray(cursor)) {
+      return [];
+    }
+    cursor = (cursor as Record<string, unknown>)[key];
+  }
+  if (!Array.isArray(cursor)) {
+    return [];
+  }
+  return cursor.filter(
+    (item): item is Record<string, unknown> =>
+      typeof item === 'object' && item !== null && !Array.isArray(item),
+  );
+}
