@@ -136,7 +136,12 @@ function isValidCrossLinks(page: CrossLinksPage, request: CrossLinksRequest): bo
     (page.nextCursor === null ||
       (typeof page.nextCursor === 'string' &&
         page.nextCursor.length > 0 &&
-        page.nextCursor.length <= 128)) &&
+        page.nextCursor.length <= 128 &&
+        page.nextCursor !== request.cursor &&
+        page.items.length > 0)) &&
+    new Set(
+      page.items.map((link) => `${link.sourceNodeId}:${link.targetMapId}:${link.targetNodeId}`),
+    ).size === page.items.length &&
     page.items.every(
       (link) =>
         link.sourceMapId === request.mapId &&

@@ -1,6 +1,10 @@
 // Preview-only entry point: never imported by the production Electron renderer.
 import type {
   ContextMap,
+  CacheStatsSnapshot,
+  ConnectionTestResult,
+  CrossLink,
+  ProviderId,
   Outcome,
   SearchRunRequest,
   SearchDeriveRequest,
@@ -10,6 +14,9 @@ import { mountContextWorkspace } from '../src/context/workspace-view';
 
 declare const __DEMO_MAPS__: Record<string, ContextMap>;
 declare const __DEMO_DERIVED__: Record<string, ContextMap>;
+declare const __DEMO_LINKS__: Record<string, CrossLink[]>;
+declare const __DEMO_PROVIDERS__: Record<ProviderId, Outcome<ConnectionTestResult>>;
+declare const __DEMO_CACHE__: CacheStatsSnapshot;
 const derivableMaps = new Set(Object.keys(__DEMO_DERIVED__).map((key) => key.split(':')[0]));
 
 const pending = new Map<string, { stop: () => void }>();
@@ -96,6 +103,53 @@ const client = createContextClient({
       return Promise.resolve({ ok: true, data: { ...request, cancelled: Boolean(current) } });
     },
   },
+  history: {
+    crossLinks: (request) => {
+      const visited = new Set(workspace.controller.getRecentMaps().map((map) => map.id));
+      if (!visited.has(request.mapId))
+        return Promise.resolve({
+          ok: false,
+          error: {
+            code: 'NOT_FOUND',
+            retryable: false,
+            traceId: 'trc_preview_history',
+            message: 'Örnek harita yok',
+          },
+        });
+      const cursor = request.cursor ?? 'offset:0';
+      const offset = /^offset:\d+$/.test(cursor) ? Number(cursor.slice(7)) : NaN;
+      if (!Number.isSafeInteger(offset) || offset < 0)
+        return Promise.resolve({
+          ok: false,
+          error: {
+            code: 'INVALID_INPUT',
+            retryable: false,
+            traceId: 'trc_preview_cursor',
+            message: 'Geçersiz imleç',
+          },
+        });
+      const limit = request.limit ?? 20;
+      const items = (__DEMO_LINKS__[request.mapId] ?? []).filter((link) =>
+        visited.has(link.targetMapId),
+      );
+      return Promise.resolve({
+        ok: true,
+        data: {
+          items: structuredClone(items.slice(offset, offset + limit)),
+          nextCursor: offset + limit < items.length ? `offset:${offset + limit}` : null,
+        },
+      });
+    },
+  },
+  settings: {
+    testConnection: (request) =>
+      new Promise((resolve) =>
+        window.setTimeout(
+          () => resolve(structuredClone(__DEMO_PROVIDERS__[request.providerId])),
+          300,
+        ),
+      ),
+  },
 });
 
 const host = document.getElementById('preview-workspace');
@@ -109,6 +163,9 @@ const workspace = mountContextWorkspace(host, {
   client,
   available: true,
   preview: true,
+  crossLinksAvailable: true,
+  testAvailable: true,
+  previewCache: __DEMO_CACHE__,
   capabilities: {
     derive: true,
     canDeriveMap: (mapId) => derivableMaps.has(mapId),
@@ -179,12 +236,13 @@ newTab.addEventListener('click', () => {
   workspace.focusSearch();
 });
 
-for (const query of ['Jaguar', 'Python', 'Yapay zekâ']) {
+for (const query of ['Jaguar', 'Python', 'Yapay zekâ', 'Jaguar otomobil']) {
   const sampleButton = document.createElement('button');
   sampleButton.type = 'button';
   sampleButton.textContent = query;
   sampleButton.addEventListener('click', () => {
     if (!active) return;
+    workspace.focusSearch();
     workspace.controller.setQuery(query);
     void workspace.controller.run();
   });

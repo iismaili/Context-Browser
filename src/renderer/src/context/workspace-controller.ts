@@ -5,6 +5,8 @@ import { MAX_QUERY_LENGTH, type ContextMap } from '../../../shared/context-contr
 import { isAllowedNavigationUrl } from '../../../main/browser/url';
 import { MAX_MAP_HISTORY, MAX_SOURCE_FILTER_LENGTH, filterNodes, filterSources } from './map-model';
 
+export const MAX_RECENT_MAPS = 40;
+
 export type SourceOpenResult = 'opened' | 'preview' | 'unavailable' | 'invalid' | 'failed';
 export interface WorkspaceCapabilities {
   derive?: boolean;
@@ -46,6 +48,7 @@ interface TabWorkspace extends MapViewState {
 export class ContextWorkspaceController {
   private readonly sessions = new Map<string, TabWorkspace>();
   private activeTabId: string | null = null;
+  private readonly recentMaps = new Map<string, ContextMap>();
 
   constructor(
     private readonly client: ContextClient,
@@ -105,6 +108,7 @@ export class ContextWorkspaceController {
           const workspace = this.sessions.get(nextActive);
           if (!workspace) return;
           if (state.status === 'success' && !workspace.restoring) {
+            this.rememberMap(state.map);
             workspace.selectedNodeId = null;
             workspace.sourceFilter = '';
             workspace.nodeFilter = '';
@@ -115,6 +119,44 @@ export class ContextWorkspaceController {
       });
     }
     this.publish();
+  }
+
+  /** Bounded, session-only history; no SQLite, localStorage or new bridge method. */
+  public getRecentMaps(): readonly ContextMap[] {
+    return [...this.recentMaps.values()].reverse();
+  }
+
+  public reopenRecentMap(mapId: string, nodeId?: string): boolean {
+    const workspace = this.activeWorkspace();
+    const map = this.recentMaps.get(mapId);
+    if (
+      !workspace ||
+      !map ||
+      this.isBusy(workspace) ||
+      (nodeId !== undefined && !map.nodes.some((node) => node.id === nodeId))
+    )
+      return false;
+    workspace.query = map.query;
+    workspace.history = [];
+    workspace.selectedNodeId = nodeId ?? null;
+    workspace.sourceFilter = '';
+    workspace.nodeFilter = '';
+    workspace.lastOperation = null;
+    workspace.restoring = true;
+    this.rememberMap(map);
+    workspace.session.restore(map);
+    workspace.restoring = false;
+    return true;
+  }
+
+  private rememberMap(map: ContextMap): void {
+    this.recentMaps.delete(map.id);
+    this.recentMaps.set(map.id, map);
+    while (this.recentMaps.size > MAX_RECENT_MAPS) {
+      const first = this.recentMaps.keys().next().value;
+      if (first === undefined) break;
+      this.recentMaps.delete(first);
+    }
   }
 
   public setQuery(query: string): void {
@@ -255,6 +297,7 @@ export class ContextWorkspaceController {
     this.activeTabId = null;
     for (const { session } of this.sessions.values()) session.dispose();
     this.sessions.clear();
+    this.recentMaps.clear();
   }
 
   private canDerive(workspace: TabWorkspace | undefined): boolean {

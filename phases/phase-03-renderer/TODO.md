@@ -30,9 +30,13 @@
 - [ ] Tam ekran grafiğin gerçek Electron/IPC entegrasyonu — **BLOCKED**: mevcut ekip bağımlılığı devam ediyor.
 
 ## R04 — Geçmiş ve ayarlar
-- [ ] Çapraz bağlantı sayfalama.
-- [ ] Sağlayıcı test durumları, kota ve cache paneli; kesinleşen IPC sözleşmesine göre.
-- [ ] SQLite geçmişi ile entegrasyon — **BLOCKED**: ilgili ekip altyapısı.
+- [x] `history.crossLinks` üzerinden doğrulanmış imleçli sayfalama; önceki/sonraki sayfa, boş/hata/bekleme durumları, döngü ve geç yanıt kontrolü.
+- [x] Oturum içi sınırlı araştırma geçmişi, harita ve bilinen hedef kavramı yeni arama çağrısı olmadan açma.
+- [x] `settings.testConnection` üzerinden altı sağlayıcının yapılandırma, bağlantı, gecikme, yedek mod ve yanıtla gelen kota durumları.
+- [x] Cache paneli; deterministik motor ölçümlerinin açıkça etiketlenmiş offline önizlemesi ve üretimde eksik bağlantı durumu.
+- [ ] Canlı çapraz bağlantı/sağlayıcı testleri — **BLOCKED**: gerçek main/preload IPC bağları bekleniyor.
+- [ ] Canlı cache istatistikleri, cache temizleme ve bağımsız kota sorgulama — **BLOCKED**: bu işlemlerin preload/IPC sözleşmesi kesinleşmedi.
+- [ ] Kalıcı SQLite geçmişi, kayıtlı haritaları kimlikle getirme ve sağlayıcı yapılandırma değişiklikleri — **BLOCKED**: ilgili ekip altyapısı ve yetkilendirilmiş sözleşme.
 
 ## R05 — Teslim
 - [ ] UI erişilebilirlik, performans ve güvenlik kontrolleri.

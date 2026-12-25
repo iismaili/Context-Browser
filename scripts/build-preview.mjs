@@ -30,7 +30,7 @@ try {
   const samples = {};
   const derived = {};
   let requestSequence = 0;
-  for (const [index, query] of ['Jaguar', 'Python', 'Yapay zekâ'].entries()) {
+  for (const [index, query] of ['Jaguar', 'Python', 'Yapay zekâ', 'Jaguar otomobil'].entries()) {
     const result = await engine.run({
       tabId: 'tab_preview_fixture',
       requestId: `req_fixture_${index}`,
@@ -38,6 +38,7 @@ try {
     });
     if (!result.ok) throw new Error(`Fixture failed: ${result.error.code}`);
     samples[query.toLocaleLowerCase('tr-TR')] = result.data;
+    if (index === 3) continue; // Related independent root for R04 pagination.
     // Two explicit levels of real deterministic derive operations, not fabricated links.
     let parents = [result.data];
     for (let depth = 0; depth < 2; depth++) {
@@ -58,6 +59,38 @@ try {
       parents = next;
     }
   }
+  // All scores come from the real engine. The browser preview filters to maps
+  // actually visited in this preview session, then pages that bounded result set.
+  const links = {};
+  const known = new Map(
+    [...Object.values(samples), ...Object.values(derived)].map((map) => [map.id, map]),
+  );
+  for (const map of known.values()) {
+    const items = [];
+    let cursor;
+    do {
+      const page = await engine.crossLinks({
+        mapId: map.id,
+        limit: 100,
+        ...(cursor ? { cursor } : {}),
+      });
+      if (!page.ok) throw new Error(`Cross-links fixture failed: ${page.error.code}`);
+      items.push(...page.data.items);
+      cursor = page.data.nextCursor;
+    } while (cursor);
+    links[map.id] = items;
+  }
+  // A real deterministic cache hit, not an invented percentage.
+  await engine.run({
+    tabId: 'tab_preview_fixture',
+    requestId: 'req_fixture_cache_hit',
+    query: 'Jaguar',
+  });
+  const cache = engine.getCacheStats();
+  const providers = {};
+  for (const providerId of ['brave', 'searxng', 'serpapi', 'cloud-llm', 'ollama', 'tfidf']) {
+    providers[providerId] = await engine.testConnection({ providerId });
+  }
   const js = (
     await esbuild.build({
       entryPoints: [path.join(root, 'src/renderer/preview/preview.ts')],
@@ -66,7 +99,13 @@ try {
       platform: 'browser',
       format: 'iife',
       target: 'chrome130',
-      define: { __DEMO_MAPS__: JSON.stringify(samples), __DEMO_DERIVED__: JSON.stringify(derived) },
+      define: {
+        __DEMO_MAPS__: JSON.stringify(samples),
+        __DEMO_DERIVED__: JSON.stringify(derived),
+        __DEMO_LINKS__: JSON.stringify(links),
+        __DEMO_PROVIDERS__: JSON.stringify(providers),
+        __DEMO_CACHE__: JSON.stringify(cache),
+      },
       minify: true,
     })
   ).outputFiles[0].text.replace(/<\/script/gi, '<\\/script');

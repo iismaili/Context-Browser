@@ -1,4 +1,4 @@
-import { MAX_QUERY_LENGTH } from '../../../shared/context-contracts';
+import { MAX_QUERY_LENGTH, type CacheStatsSnapshot } from '../../../shared/context-contracts';
 import type { ContextClient } from './context-client';
 import {
   ContextWorkspaceController,
@@ -6,6 +6,7 @@ import {
   type WorkspaceCapabilities,
 } from './workspace-controller';
 import { mountMapView } from './map-view';
+import { mountHistoryPanel, mountSettingsPanel } from './research-panels';
 
 interface WorkspaceOptions {
   client: ContextClient;
@@ -13,6 +14,9 @@ interface WorkspaceOptions {
   compact?: boolean;
   preview?: boolean;
   capabilities?: WorkspaceCapabilities;
+  crossLinksAvailable?: boolean;
+  testAvailable?: boolean;
+  previewCache?: CacheStatsSnapshot;
 }
 
 export interface MountedContextWorkspace {
@@ -103,6 +107,13 @@ export function mountContextWorkspace(
     });
     headerActions.append(theme);
   }
+  const nav = element('nav', 'cb-r04-nav');
+  nav.setAttribute('aria-label', 'Araştırma çalışma alanı');
+  const researchButton = button('cb-r04-nav-button', 'Araştırma');
+  const historyButton = button('cb-r04-nav-button', 'Geçmiş');
+  const settingsButton = button('cb-r04-nav-button', 'Ayarlar');
+  nav.append(researchButton, historyButton, settingsButton);
+  if (options.compact) headerActions.prepend(nav);
   header.append(brand, headerActions);
 
   const form = element('form', 'cb-search-form');
@@ -139,12 +150,18 @@ export function mountContextWorkspace(
   results.hidden = true;
   empty.hidden = true;
 
-  root.replaceChildren(header, form, status, empty, results);
+  const research = element('div', 'cb-r04-research');
+  research.append(form, status, empty, results);
+  root.replaceChildren(header);
+  if (!options.compact) root.append(nav);
+  root.append(research);
+  let page: 'research' | 'history' | 'settings' = 'research';
   let renderedSearch: WorkspaceState['search'] | null = null;
   let renderedTab: string | null = null;
   let mapView: ReturnType<typeof mountMapView> | null = null;
 
   function render(state: WorkspaceState): void {
+    if (page === 'history') historyPanel?.update();
     if (input.value !== state.query) input.value = state.query;
     input.disabled = !state.tabId;
     const running = state.search.status === 'loading';
@@ -202,6 +219,36 @@ export function mountContextWorkspace(
     render,
     options.capabilities,
   );
+  function showPage(next: typeof page): void {
+    page = next;
+    research.hidden = next !== 'research';
+    if (historyPanel) historyPanel.element.hidden = next !== 'history';
+    if (settingsPanel) settingsPanel.element.hidden = next !== 'settings';
+    researchButton.setAttribute('aria-pressed', String(next === 'research'));
+    historyButton.setAttribute('aria-pressed', String(next === 'history'));
+    settingsButton.setAttribute('aria-pressed', String(next === 'settings'));
+    if (next === 'history') historyPanel?.show();
+  }
+  const historyPanel = mountHistoryPanel({
+    client: options.client,
+    controller,
+    crossLinksAvailable: options.crossLinksAvailable === true,
+    onOpenMap: () => {
+      showPage('research');
+      input.focus();
+    },
+  });
+  const settingsPanel = mountSettingsPanel({
+    client: options.client,
+    testAvailable: options.testAvailable === true,
+    preview: options.preview === true,
+    ...(options.preview && options.previewCache ? { previewCache: options.previewCache } : {}),
+  });
+  root.append(historyPanel.element, settingsPanel.element);
+  researchButton.addEventListener('click', () => showPage('research'));
+  historyButton.addEventListener('click', () => showPage('history'));
+  settingsButton.addEventListener('click', () => showPage('settings'));
+  showPage('research');
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!searchButton.disabled) void controller.run();
@@ -214,8 +261,13 @@ export function mountContextWorkspace(
 
   return {
     controller,
-    focusSearch: () => input.focus(),
+    focusSearch: () => {
+      showPage('research');
+      input.focus();
+    },
     destroy: () => {
+      historyPanel?.destroy();
+      settingsPanel?.destroy();
       controller.dispose();
       root.replaceChildren();
     },

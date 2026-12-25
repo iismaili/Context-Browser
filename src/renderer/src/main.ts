@@ -450,6 +450,8 @@ function bootstrap(): void {
       available:
         typeof bridge.search?.run === 'function' && typeof bridge.search.cancel === 'function',
       compact: true,
+      crossLinksAvailable: typeof bridge.history?.crossLinks === 'function',
+      testAvailable: typeof bridge.settings?.testConnection === 'function',
       capabilities: {
         derive: typeof bridge.search?.derive === 'function',
         openSource: async (url) => {

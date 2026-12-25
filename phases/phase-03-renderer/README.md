@@ -102,3 +102,21 @@ Kullanıcı isteği doğrultusunda kart odaklı sonuç ekranı, bilgi grafiği y
 - Varsayılan koyu grafit/indigo/turkuaz palet, açık tema düğmesi, dar ekranlarda duyarlı grafik alanı ve seçim kontrolü.
 - 84 birim testi, TypeScript, lint, format ve üretim/önizleme derlemeleri başarılı.
 - Gerçek ağ sonuçları için main/preload köprüsü ve tam ekran Electron yerleşimi bağımlılığı devam eder; offline HTML önizleme örnek verileri açıkça etiketler.
+
+
+## R04 — Araştırma geçmişi ve motor ayarları (25 Aralık 2026)
+
+- Graph Studio görünümünde Araştırma, Geçmiş ve Ayarlar sekmeleri. Mevcut grafik, filtre ve kaynak açma davranışı korunur.
+- `workspace-controller.ts`: yalnızca doğrulanmış başarılı aramalar, en fazla 40 benzersiz harita; sekmeler arası oturum geçmişi, bilinen harita ve düğümü ağ çağrısı olmadan açma. Mevcut sekmenin keşif zinciri değiştirilen haritada yeniden başlar. Arama sürerken açma devre dışıdır. Geçmiş uygulama oturumunun belleğinde tutulur; SQLite veya localStorage kullanılmaz.
+- `research-utilities.ts`: motorun opak cursor değerini kullanan 5 öğeli sayfalar, en fazla 40 sayfa; önceki sayfayı yerelden gösterme, tekrar yükleme, geç yanıtları yok sayma, imleç döngüsü koruması. Tanınmayan hedefler yalnızca kimlik olarak gösterilir; henüz kayıtlı harita getirme IPC'si olmadığından açılmaz.
+- `research-panels.ts`: kullanıcı başlatmalı, tek seferde tek bağlantı testi; 6 izinli sağlayıcı, bağlantı/yapılandırma/gecikme/fallback ve test yanıtı kotası. Sağlayıcı anahtarı veya yeni endpoint tanımlanmadı. Ağ hataları R01 adaptöründe temizlenir.
+- Önbellek paneli mevcut `CacheStatsSnapshot` tipini kullanır. Yalnızca önizlemede, derleme sırasında gerçek deterministik motordan alınan ölçüm gösterilir. Üretimde canlı istatistik veya temizleme kanalı uydurulmaz. Kota testi bağımsız, sürekli güncellenen sayaç değildir.
+- Offline önizlemede "Jaguar otomobil" bağımsız örneği eklendi. Motorun gerçek çapraz bağlantı sonuçları önceden hesaplanır ve yalnızca oturumda açılmış haritalara filtrelenerek sayfalanır; bağlantı testi yanıtları ve cache ölçümü örnektir, gerçek ağ trafiği yoktur.
+- Gerçek native Electron yüzeyi, SQLite ve yetkilendirilmiş main/preload IPC bağlantıları ekip bağımlılığıdır. Kompakt görünüm mevcut 240 px chrome sınırını koruyacak biçimde kaydırılabilir.
+
+### R04 kontrol listesi
+
+- Model ve sınır testleri: sayfalama, cursor döngüsü, güncelliğini yitirmiş yanıt, çift tıklama, bozuk mesaj, hata, geçmiş sınırı, harita geri yükleme ve sağlayıcı/kota/cache doğrulaması.
+- TypeScript, Vitest (11 dosya, 95 test), ESLint, Prettier, üretim build ve çevrimdışı önizleme başarılı.
+- Chromium: gerçek deterministik çapraz bağlantı sayfaları, önceki/sonraki, kavramı açma, sağlayıcı test durumu, kota/cache örneği, koyu/açık tema ve 320/390 px duyarlı düzen; R03 regresyon kontrolleri ve güvenli kompakt renderer testleri başarılı. Konsol/sayfa hatası yok.
+- Tam Electron/SQLite uçtan uca test ve canlı GitHub aktarımı bu yerel çalışmada yapılmadı.
