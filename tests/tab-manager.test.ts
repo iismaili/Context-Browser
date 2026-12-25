@@ -262,6 +262,22 @@ describe('TabManager lifecycle and layout', () => {
     expect(manager.getState().tabs).toHaveLength(2);
   });
 
+  it('rejects late layout IPC without touching the closed native host', () => {
+    const { manager, host } = createHarness();
+    manager.createTab('https://example.org');
+    manager.disposeAll();
+    const size = vi.spyOn(host, 'getContentSize').mockImplementation(() => {
+      throw new Error('Native window destroyed');
+    });
+    expect(manager.setChromeHeight(100)).toMatchObject({
+      ok: false,
+      error: { code: 'INTERNAL_ERROR' },
+    });
+    expect(() => manager.updateLayout()).not.toThrow();
+    expect(size).not.toHaveBeenCalled();
+    expect(manager.createTab('https://example.org').ok).toBe(false);
+  });
+
   it('releases all tab resources on disposeAll', () => {
     const { manager, createdViews, attachedViews } = createHarness();
     manager.createTab('https://one.example');

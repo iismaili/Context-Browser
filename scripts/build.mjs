@@ -6,15 +6,16 @@ import esbuild from 'esbuild';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const distDir = path.join(rootDir, 'dist');
-const isProd = process.env['NODE_ENV'] === 'production';
+const isProd = process.env['NODE_ENV'] === 'production' || process.argv.includes('--production');
 
 async function copyStaticAssets() {
   const rendererDist = path.join(distDir, 'renderer');
   await mkdir(rendererDist, { recursive: true });
   await cp(path.join(rootDir, 'src/renderer/index.html'), path.join(rendererDist, 'index.html'));
-  await cp(
-    path.join(rootDir, 'src/renderer/src/styles/main.css'),
-    path.join(rendererDist, 'main.css'),
+  await Promise.all(
+    ['main.css', 'context.css'].map((file) =>
+      cp(path.join(rootDir, 'src/renderer/src/styles', file), path.join(rendererDist, file)),
+    ),
   );
 }
 

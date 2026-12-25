@@ -1,4 +1,6 @@
 import type { TabSnapshot, TabsStateSnapshot } from '../../shared/ipc-contracts';
+import { createContextClient, type ContextRendererBridge } from './context';
+import { mountContextWorkspace, type MountedContextWorkspace } from './context/workspace-view';
 
 const chromeEl = document.getElementById('browser-chrome');
 const tabListEl = document.getElementById('tab-list');
@@ -15,6 +17,9 @@ const feedbackText = document.getElementById('feedback-text');
 const feedbackDismiss = document.getElementById('feedback-dismiss');
 const emptyState = document.getElementById('empty-state');
 const emptyNewTabBtn = document.getElementById('empty-new-tab-btn');
+const contextToggle = document.getElementById('context-toggle');
+const contextDock = document.getElementById('context-dock');
+let contextWorkspace: MountedContextWorkspace | null = null;
 
 let currentState: TabsStateSnapshot = { tabs: [], activeTabId: null };
 let localValidationError: string | null = null;
@@ -22,6 +27,8 @@ let lastSyncedTabId: string | null = null;
 let lastSyncedUrl = '';
 let draggedTabId: string | null = null;
 let lastReportedChromeHeight = 0;
+let shuttingDown = false;
+let chromeObserver: ResizeObserver | null = null;
 
 function getActiveTab(): TabSnapshot | undefined {
   if (!currentState.activeTabId) {
@@ -42,13 +49,28 @@ function isAriaDisabled(element: HTMLElement | null): boolean {
 }
 
 function syncChromeHeight(): void {
-  if (!chromeEl || !window.contextBrowser) {
+  if (shuttingDown || !chromeEl || !window.contextBrowser) {
     return;
   }
-  const height = Math.round(chromeEl.getBoundingClientRect().height);
+  let height = Math.round(chromeEl.getBoundingClientRect().height);
+  // Do not leave the dock hidden behind native WebContentsView if chrome overflows.
+  if (height > 240 && contextDock && !contextDock.hidden) {
+    contextDock.hidden = true;
+    contextToggle?.setAttribute('aria-expanded', 'false');
+    contextToggle?.focus();
+    height = Math.round(chromeEl.getBoundingClientRect().height);
+  }
   if (height >= 48 && height <= 240 && height !== lastReportedChromeHeight) {
     lastReportedChromeHeight = height;
-    void window.contextBrowser.layout.setChromeHeight(height);
+    void window.contextBrowser.layout
+      .setChromeHeight(height)
+      .then((result) => {
+        if (!result.ok && lastReportedChromeHeight === height) lastReportedChromeHeight = 0;
+      })
+      .catch(() => {
+        // IPC can disappear during close; do not leave an unhandled rejection.
+        if (lastReportedChromeHeight === height) lastReportedChromeHeight = 0;
+      });
   }
 }
 
@@ -262,6 +284,7 @@ function renderControls(): void {
 
 function applyState(state: TabsStateSnapshot): void {
   currentState = state;
+  contextWorkspace?.controller.syncTabs(state);
   renderTabs();
   renderControls();
 }
@@ -429,14 +452,39 @@ function bootstrap(): void {
     return;
   }
 
+  if (contextDock && contextToggle) {
+    // The Phase 1 bridge has no context methods yet; optional names follow the handoff.
+    const bridge = window.contextBrowser as typeof window.contextBrowser & ContextRendererBridge;
+    contextWorkspace = mountContextWorkspace(contextDock, {
+      client: createContextClient(bridge),
+      available:
+        typeof bridge.search?.run === 'function' && typeof bridge.search.cancel === 'function',
+      compact: true,
+      crossLinksAvailable: typeof bridge.history?.crossLinks === 'function',
+      testAvailable: typeof bridge.settings?.testConnection === 'function',
+      capabilities: {
+        derive: typeof bridge.search?.derive === 'function',
+        openSource: async (url) => {
+          const result = await window.contextBrowser.tabs.create(url);
+          return result.ok ? 'opened' : 'failed';
+        },
+      },
+    });
+    contextToggle.addEventListener('click', () => {
+      contextDock.hidden = !contextDock.hidden;
+      contextToggle.setAttribute('aria-expanded', String(!contextDock.hidden));
+      syncChromeHeight();
+      if (!contextDock.hidden) contextWorkspace?.focusSearch();
+    });
+  }
   installToolbarKeyboardFallback();
   wireEvents();
 
   if (chromeEl && typeof ResizeObserver !== 'undefined') {
-    const observer = new ResizeObserver(() => {
+    chromeObserver = new ResizeObserver(() => {
       syncChromeHeight();
     });
-    observer.observe(chromeEl);
+    chromeObserver.observe(chromeEl);
   }
   syncChromeHeight();
 
@@ -445,7 +493,11 @@ function bootstrap(): void {
   });
 
   window.addEventListener('beforeunload', () => {
+    shuttingDown = true;
+    chromeObserver?.disconnect();
+    chromeObserver = null;
     unsubscribe();
+    contextWorkspace?.destroy();
   });
 
   void window.contextBrowser.tabs.getAll().then((result) => {

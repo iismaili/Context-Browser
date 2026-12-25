@@ -95,7 +95,8 @@ export function createMainWindow(): MainWindowHandle {
     callback(details.responseHeaders ? { responseHeaders: details.responseHeaders } : {});
   });
 
-  const detachNavPolicy = attachMainWindowNavigationPolicy(window.webContents, allowedRendererUrl);
+  const uiContents = window.webContents;
+  const detachNavPolicy = attachMainWindowNavigationPolicy(uiContents, allowedRendererUrl);
 
   const tabManager = new TabManager({
     host: createElectronTabHost(window),
@@ -113,8 +114,9 @@ export function createMainWindow(): MainWindowHandle {
     allowedRendererUrl,
   });
 
+  let resourcesReleased = false;
   const onLayoutTrigger = (): void => {
-    tabManager.updateLayout();
+    if (!resourcesReleased) tabManager.updateLayout();
   };
 
   window.on('resize', onLayoutTrigger);
@@ -124,8 +126,10 @@ export function createMainWindow(): MainWindowHandle {
   window.on('leave-full-screen', onLayoutTrigger);
 
   window.once('ready-to-show', () => {
-    window.show();
-    tabManager.updateLayout();
+    if (!resourcesReleased) {
+      window.show();
+      tabManager.updateLayout();
+    }
   });
 
   window.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
@@ -142,22 +146,30 @@ export function createMainWindow(): MainWindowHandle {
     });
   });
 
-  window.on('closed', () => {
+  // Detach owned WebContentsViews while their native parent still exists. Waiting
+  // until "closed" can access a destroyed native view during window teardown.
+  const releaseResources = (): void => {
+    if (resourcesReleased) return;
+    resourcesReleased = true;
     window.removeListener('resize', onLayoutTrigger);
     window.removeListener('maximize', onLayoutTrigger);
     window.removeListener('unmaximize', onLayoutTrigger);
     window.removeListener('enter-full-screen', onLayoutTrigger);
     window.removeListener('leave-full-screen', onLayoutTrigger);
-    detachNavPolicy();
-    disposeIpc();
     tabManager.disposeAll();
-    logger.info('Main window closed and resources released');
+    logger.info('Main window resources released');
+  };
+  window.on('close', releaseResources);
+  window.once('closed', () => {
+    releaseResources(); // Defensive fallback for forced destruction.
+    disposeIpc();
+    if (!uiContents.isDestroyed()) detachNavPolicy();
   });
 
   void window
     .loadFile(rendererHtmlPath)
     .then(() => {
-      if (!window.isDestroyed()) {
+      if (!resourcesReleased && !window.isDestroyed()) {
         tabManager.createTab();
       }
     })

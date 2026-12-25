@@ -84,7 +84,7 @@ export function createElectronTabHost(window: BrowserWindow): TabHostAdapter {
       }
     },
     removeChildView(view: TabViewAdapter): void {
-      if (view instanceof ElectronTabViewAdapter) {
+      if (!window.isDestroyed() && view instanceof ElectronTabViewAdapter) {
         window.contentView.removeChildView(view.rawView);
       }
     },
