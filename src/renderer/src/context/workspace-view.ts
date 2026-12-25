@@ -17,11 +17,19 @@ interface WorkspaceOptions {
   crossLinksAvailable?: boolean;
   testAvailable?: boolean;
   previewCache?: CacheStatsSnapshot;
+  onStateChange?: (state: WorkspaceState) => void;
+  onResearch?: () => void;
+  onCloseControl?: () => void;
+  focusOmnibox?: () => void;
 }
 
 export interface MountedContextWorkspace {
   controller: ContextWorkspaceController;
   focusSearch(): void;
+  showResearch(): void;
+  showControl(): void;
+  isControlOpen(): boolean;
+  submitQuery(query: string): Promise<void>;
   destroy(): void;
 }
 
@@ -90,7 +98,7 @@ export function mountContextWorkspace(
   const mark = element('span', 'cb-brand-mark');
   mark.setAttribute('aria-hidden', 'true');
   const brandCopy = element('div', '');
-  brandCopy.append(element('h1', 'cb-workspace-title', 'Context Browser'));
+  brandCopy.append(element('h1', 'cb-workspace-title', 'Kontrol merkezi'));
 
   brand.append(mark, brandCopy);
   const connection = element('span', 'cb-connection');
@@ -104,39 +112,66 @@ export function mountContextWorkspace(
       : 'Motor bağlantısı bekleniyor';
     connection.dataset['status'] = options.available ? 'online' : 'offline';
   }
+  // The browser toolbar opens this full-size control center, not inline research navigation.
+  const control = element('section', 'cb-control-center');
+  control.setAttribute('aria-label', 'Kontrol merkezi');
   const headerActions = element('div', 'cb-header-actions');
-  headerActions.append(connection);
-  if (!options.compact) {
-    const theme = button(
-      'cb-theme-toggle',
-      root.dataset['theme'] === 'dark' ? 'Açık tema' : 'Koyu tema',
-    );
-    theme.setAttribute(
-      'aria-label',
-      root.dataset['theme'] === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç',
-    );
-    theme.addEventListener('click', () => {
-      const next = root.dataset['theme'] === 'dark' ? 'light' : 'dark';
-      root.dataset['theme'] = next;
-      document.documentElement.dataset['contextTheme'] = next;
-      try {
-        localStorage.setItem('context-browser-theme', next);
-      } catch {
-        /* Theme remains usable for the session. */
-      }
-      theme.textContent = next === 'dark' ? 'Açık tema' : 'Koyu tema';
-      theme.setAttribute('aria-label', next === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç');
-    });
-    headerActions.append(theme);
-  }
-  const nav = element('nav', 'cb-r04-nav');
-  nav.setAttribute('aria-label', 'Araştırma çalışma alanı');
-  const researchButton = button('cb-r04-nav-button', 'Araştırma');
-  const historyButton = button('cb-r04-nav-button', 'Geçmiş');
-  const settingsButton = button('cb-r04-nav-button', 'Ayarlar');
-  nav.append(researchButton, historyButton, settingsButton);
-  headerActions.prepend(nav);
+  const closeControl = button('cb-control-close', 'Kapat');
+  closeControl.setAttribute('aria-label', 'Kontrol merkezini kapat');
+  headerActions.append(connection, closeControl);
   header.append(brand, headerActions);
+  const nav = element('nav', 'cb-control-nav');
+  nav.setAttribute('aria-label', 'Kontrol merkezi sayfaları');
+  const researchButton = button('cb-control-link', 'Araştırmaya dön');
+  const appearanceButton = button('cb-control-link', 'Görünüm');
+  const historyButton = button('cb-control-link', 'Geçmiş');
+  const settingsButton = button('cb-control-link', 'Ayarlar');
+  nav.append(researchButton, appearanceButton, historyButton, settingsButton);
+  const controlBody = element('div', 'cb-control-body');
+  const controlContent = element('div', 'cb-control-content');
+  const appearance = element('section', 'cb-control-appearance');
+  appearance.append(
+    element('h2', '', 'Görünüm'),
+    element('p', 'cb-control-description', 'Tarayıcı ve grafik çalışma alanının temasını seçin.'),
+  );
+  const themeChoices = element('div', 'cb-theme-choices');
+  themeChoices.setAttribute('role', 'group');
+  themeChoices.setAttribute('aria-label', 'Tarayıcı teması');
+  const themeButtons = (['dark', 'light'] as const).map((theme) => {
+    const choice = button('cb-theme-choice', '');
+    choice.dataset['choice'] = theme;
+    choice.setAttribute('aria-label', theme === 'dark' ? 'Koyu tema' : 'Açık tema');
+    const swatch = element('span', 'cb-theme-swatch');
+    swatch.setAttribute('aria-hidden', 'true');
+    swatch.append(
+      element('span', 'cb-theme-swatch-bar'),
+      element('span', 'cb-theme-swatch-node'),
+      element('span', 'cb-theme-swatch-node'),
+    );
+    choice.append(
+      swatch,
+      element('span', 'cb-theme-choice-name', theme === 'dark' ? 'Koyu' : 'Açık'),
+    );
+    choice.addEventListener('click', () => applyTheme(theme));
+    themeChoices.append(choice);
+    return choice;
+  });
+  function applyTheme(theme: 'dark' | 'light'): void {
+    root.dataset['theme'] = theme;
+    document.documentElement.dataset['contextTheme'] = theme;
+    try {
+      localStorage.setItem('context-browser-theme', theme);
+    } catch {
+      // Theme works for this session even without storage.
+    }
+    for (const choice of themeButtons)
+      choice.setAttribute('aria-pressed', String(choice.dataset['choice'] === theme));
+  }
+  if (!options.compact) applyTheme(root.dataset['theme'] === 'light' ? 'light' : 'dark');
+  appearance.append(themeChoices);
+  controlBody.append(nav, controlContent);
+  controlContent.append(appearance);
+  control.append(header, controlBody);
 
   const form = element('form', 'cb-search-form');
   form.setAttribute('role', 'search');
@@ -243,21 +278,22 @@ export function mountContextWorkspace(
     empty.append(background);
   }
   const launchCenter = element('div', 'cb-launch-center');
-  launchCenter.append(emptyTitle, emptyCopy);
+  const launchBrand = element('div', 'cb-launch-brand', 'Context Browser');
+  launchCenter.append(launchBrand, emptyTitle, emptyCopy);
   empty.append(launchCenter);
   results.hidden = true;
   empty.hidden = true;
 
   const research = element('div', 'cb-r04-research');
   research.append(form, status, empty, results);
-  root.replaceChildren(header);
-  root.append(research);
-  let page: 'research' | 'history' | 'settings' = 'research';
+  root.replaceChildren(research, control);
+  let page: 'research' | 'appearance' | 'history' | 'settings' = 'research';
   let renderedSearch: WorkspaceState['search'] | null = null;
   let renderedTab: string | null = null;
   let mapView: ReturnType<typeof mountMapView> | null = null;
 
   function render(state: WorkspaceState): void {
+    options.onStateChange?.(state);
     if (page === 'history') historyPanel?.update();
     if (input.value !== state.query) input.value = state.query;
     input.disabled = !state.tabId;
@@ -287,6 +323,7 @@ export function mountContextWorkspace(
     results.hidden = !map || map.results.length === 0;
     empty.hidden = Boolean(options.compact) || !results.hidden;
     if (!options.compact) {
+      form.hidden = !results.hidden;
       const target = results.hidden ? launchCenter : research;
       if (form.parentElement !== target) {
         if (results.hidden) launchCenter.insertBefore(form, emptyCopy);
@@ -331,6 +368,10 @@ export function mountContextWorkspace(
   function showPage(next: typeof page): void {
     page = next;
     research.hidden = next !== 'research';
+    control.hidden = next === 'research';
+    appearance.hidden = next !== 'appearance';
+    appearanceButton.setAttribute('aria-pressed', String(next === 'appearance'));
+    root.dataset['page'] = next;
     if (historyPanel) historyPanel.element.hidden = next !== 'history';
     if (settingsPanel) settingsPanel.element.hidden = next !== 'settings';
     researchButton.setAttribute('aria-pressed', String(next === 'research'));
@@ -345,7 +386,8 @@ export function mountContextWorkspace(
     crossLinksAvailable: options.crossLinksAvailable === true,
     onOpenMap: () => {
       showPage('research');
-      input.focus();
+      options.onResearch?.();
+      options.focusOmnibox?.();
     },
   });
   const settingsPanel = mountSettingsPanel({
@@ -354,10 +396,24 @@ export function mountContextWorkspace(
     preview: options.preview === true,
     ...(options.preview && options.previewCache ? { previewCache: options.previewCache } : {}),
   });
-  root.append(historyPanel.element, settingsPanel.element);
-  researchButton.addEventListener('click', () => showPage('research'));
+  controlContent.append(historyPanel.element, settingsPanel.element);
+  researchButton.addEventListener('click', () => {
+    showPage('research');
+    options.onResearch?.();
+    options.focusOmnibox?.();
+  });
+  closeControl.addEventListener('click', () => {
+    showPage('research');
+    options.onCloseControl?.();
+  });
+  appearanceButton.addEventListener('click', () => showPage('appearance'));
   historyButton.addEventListener('click', () => showPage('history'));
   settingsButton.addEventListener('click', () => showPage('settings'));
+  if (options.compact) {
+    const compactMenu = button('cb-map-action', 'Kontrol merkezi');
+    compactMenu.addEventListener('click', () => showPage('appearance'));
+    root.prepend(compactMenu);
+  }
   showPage('research');
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -373,7 +429,28 @@ export function mountContextWorkspace(
     controller,
     focusSearch: () => {
       showPage('research');
-      input.focus();
+      if (!form.hidden) input.focus();
+      else options.focusOmnibox?.();
+    },
+    showResearch: () => showPage('research'),
+    showControl: () => {
+      showPage('appearance');
+      appearanceButton.focus();
+    },
+    isControlOpen: () => page !== 'research',
+    submitQuery: async (query) => {
+      const current = controller.getState();
+      if (
+        !current.tabId ||
+        !current.available ||
+        !query.trim() ||
+        current.search.status === 'loading' ||
+        current.search.status === 'cancelling'
+      )
+        return;
+      showPage('research');
+      controller.setQuery(query);
+      await controller.run();
     },
     destroy: () => {
       historyPanel?.destroy();
