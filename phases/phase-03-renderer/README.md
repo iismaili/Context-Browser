@@ -134,3 +134,7 @@ Kullanıcı isteği doğrultusunda kart odaklı sonuç ekranı, bilgi grafiği y
 ## R06 — Native entegrasyon (25 Aralık 2026)
 
 R05 GitHub PR #3 ile birleştirildi. Sonraki yerel çalışma, mevcut motoru gerçek Electron IPC, tam ekran Graph Studio, SQLite geçmişi ve cache metrikleriyle birleştirir. Kurulum, yapılandırma, doğrulama ve ekip inceleme sınırları: [R06 entegrasyon notu](R06-INTEGRATION.md).
+
+## R08 — Birleşik tarayıcı araç çubuğu (25 Aralık 2026)
+
+R07 grafik öncelikli ekranı korunarak adres/sorgu alanı sekmelerin altındaki tek gezinme şeridine taşındı. Araştırma, görünüm, geçmiş ve sağlayıcı ayarları ayrı kontrol merkezinde düzenlendi. Ayrıntılar: [R08 teslim ve güvenlik notu](R08-UNIFIED-TOOLBAR.md).
