@@ -17,6 +17,7 @@ import {
   validateSearchDeriveRequest,
   validateSearchRunRequest,
   validateTestConnectionRequest,
+  type CacheStatsSnapshot,
   type ConnectionTestResult,
   type ContextMap,
   type CrossLinksPage,
@@ -28,21 +29,30 @@ import {
   type Outcome,
 } from '../../../shared/context-contracts';
 import type { ValidationResult } from '../../../shared/validation';
+import type { ContextIntegrationApi } from '../../../shared/context-ipc';
+import { isValidCacheSnapshot } from './research-utilities';
 
 /** Proposed narrow renderer-facing shape from the Phase 2 handoff.
  * The actual preload bridge is owned by the main/preload workstream.
  * Missing namespaces are intentional: the current Phase 1 preload is supported.
  */
 export interface ContextRendererBridge {
+  cache?: Partial<ContextIntegrationApi['cache']>;
   search?: Partial<Pick<ContextSearchEngineApi, 'run' | 'derive' | 'cancel'>>;
-  history?: Partial<Pick<ContextSearchEngineApi, 'crossLinks'>>;
+  history?: Partial<Pick<ContextSearchEngineApi, 'crossLinks'>> & {
+    list?: () => Promise<Outcome<ContextMap[]>>;
+  };
   settings?: Partial<Pick<ContextSearchEngineApi, 'testConnection'>>;
 }
 
 export type ContextClient = Pick<
   ContextSearchEngineApi,
   'run' | 'derive' | 'cancel' | 'crossLinks' | 'testConnection'
->;
+> & {
+  listHistory?: () => Promise<Outcome<ContextMap[]>>;
+  cacheStats?: () => Promise<Outcome<CacheStatsSnapshot>>;
+  clearCache?: () => Promise<Outcome<CacheStatsSnapshot>>;
+};
 
 /** Generous renderer watchdogs; main/preload still owns transport cancellation. */
 export const RENDERER_DEADLINES_MS = {
@@ -62,7 +72,7 @@ const failureMessages: Record<FailureCode, string> = {
   CONFLICT: 'İşlem mevcut durumla çakışıyor.',
   DENIED: 'Bu işlem için izin verilmedi.',
   CANCELLED: 'Arama iptal edildi.',
-  UNAVAILABLE: 'Bağlam motoru bağlantısı henüz kullanılamıyor.',
+  UNAVAILABLE: 'Bağlam motoru veya sağlayıcı kullanılamıyor. Ayarları kontrol edin.',
   INTERNAL: 'Bağlam motoru yanıtı işlenemedi.',
 };
 
@@ -315,7 +325,52 @@ export function createContextClient(bridge?: ContextRendererBridge): ContextClie
   const search = bridge?.search;
   const history = bridge?.history;
   const settings = bridge?.settings;
+  const cache = bridge?.cache;
+  const readCache = (method: () => Promise<Outcome<CacheStatsSnapshot>>) =>
+    invoke(
+      { ok: true, value: null },
+      method,
+      RENDERER_DEADLINES_MS.history,
+      isValidCacheSnapshot,
+      (s) => ({
+        entries: s.entries,
+        maxEntries: s.maxEntries,
+        ttlMs: s.ttlMs,
+        hits: s.hits,
+        misses: s.misses,
+        hitRate: s.hitRate,
+        oldestEntryAt: s.oldestEntryAt,
+        newestEntryAt: s.newestEntryAt,
+      }),
+    );
   return {
+    ...(typeof cache?.stats === 'function'
+      ? { cacheStats: () => readCache(() => cache.stats!()) }
+      : {}),
+    ...(typeof cache?.clear === 'function'
+      ? { clearCache: () => readCache(() => cache.clear!()) }
+      : {}),
+    ...(typeof history?.list === 'function'
+      ? {
+          listHistory: () =>
+            invoke(
+              { ok: true, value: null },
+              () => history.list!(),
+              RENDERER_DEADLINES_MS.history,
+              (maps: ContextMap[]) =>
+                Array.isArray(maps) &&
+                maps.length <= 40 &&
+                new Set(maps.map((map) => map.id)).size === maps.length &&
+                maps.every(
+                  (map) =>
+                    isValidMap(map) &&
+                    ((map.parentMapId === undefined && map.parentNodeId === undefined) ||
+                      (isEntityId(map.parentMapId) && isEntityId(map.parentNodeId))),
+                ),
+              (maps) => maps.map(projectMap),
+            ),
+        }
+      : {}),
     run: (request) =>
       invoke(
         validateSearchRunRequest(request),
