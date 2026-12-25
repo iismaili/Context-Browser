@@ -10,6 +10,7 @@
     />
     <title>Context Browser</title>
     <link rel="stylesheet" href="./main.css" />
+    <link rel="stylesheet" href="./context.css" />
   </head>
   <body>
     <header id="browser-chrome" class="browser-chrome">
@@ -119,7 +120,16 @@
             Git
           </button>
         </form>
+        <button
+          id="context-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="context-dock"
+        >
+          Bağlam ara
+        </button>
       </div>
+      <section id="context-dock" aria-label="Bağlam arama paneli" hidden></section>
 
       <progress
         id="loading-bar"

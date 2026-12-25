@@ -68,6 +68,13 @@ export class ContextSearchSession {
     }
   }
 
+  /** Restore only a previously validated, renderer-owned map; no network request. */
+  public restore(map: ContextMap): void {
+    if (this.disposed || this.activeRequest || this.state.status === 'cancelling') return;
+    ++this.generation;
+    this.publish({ status: 'success', map });
+  }
+
   public dispose(): void {
     if (this.disposed) {
       return;

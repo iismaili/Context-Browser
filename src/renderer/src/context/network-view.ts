@@ -1,0 +1,401 @@
+import type { ContextMap } from '../../../shared/context-contracts';
+import {
+  buildNetwork,
+  clampPosition,
+  clampViewport,
+  contextKey,
+  HOME_VIEW,
+  MAX_NETWORK_ZOOM,
+  MIN_NETWORK_ZOOM,
+  NETWORK_HEIGHT,
+  NETWORK_WIDTH,
+  ROOT_KEY,
+  sourceKey,
+  zoomNetwork,
+  type NetworkVertex,
+  type NetworkViewport,
+} from './network-model';
+
+const NS = 'http://www.w3.org/2000/svg';
+function svg<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string | number> = {},
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(NS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  return node;
+}
+function htmlButton(text: string, label: string): HTMLButtonElement {
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = 'cb-network-tool';
+  node.textContent = text;
+  node.setAttribute('aria-label', label);
+  node.title = label;
+  return node;
+}
+function linesOf(label: string): string[] {
+  const words = label.split(/\s+/);
+  const lines: string[] = [];
+  let line = '';
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i] ?? '';
+    const next = line ? `${line} ${word}` : word;
+    if (next.length <= 25) {
+      line = next;
+      continue;
+    }
+    if (!line) {
+      lines.push(word.slice(0, 23) + '…');
+      line = '';
+    } else {
+      lines.push(line);
+      line = word.length > 25 ? word.slice(0, 23) + '…' : word;
+    }
+    if (lines.length >= 2) {
+      if (i < words.length - 1 || line) lines[1] = (lines[1]?.slice(0, 23) ?? '') + '…';
+      return lines;
+    }
+  }
+  if (line) lines.push(line);
+  return lines.slice(0, 2);
+}
+interface NetworkSelection {
+  nodeIds: ReadonlySet<string>;
+  sourceIds: ReadonlySet<string>;
+  selectedNodeId: string | null;
+  selectedSourceId: string | null;
+}
+interface NetworkOptions {
+  selectContext(id: string | null): void;
+  selectSource(id: string): void;
+}
+
+export interface MountedNetwork {
+  element: HTMLElement;
+  update(selection: NetworkSelection): void;
+  focusVertex(key: string): void;
+}
+
+/** Bounded SVG network and native DOM controls; no external library, timers or generated HTML. */
+export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedNetwork {
+  const model = buildNetwork(map);
+  const positions = new Map(model.vertices.map((v) => [v.key, { ...v }]));
+  const container = document.createElement('div');
+  container.className = 'cb-network';
+  const canvas = svg('svg', {
+    class: 'cb-network-canvas',
+    viewBox: `0 0 ${NETWORK_WIDTH} ${NETWORK_HEIGHT}`,
+    role: 'group',
+    'aria-label': 'Etkileşimli bağlam haritası',
+  });
+  const edgeLayer = svg('g', { class: 'cb-network-edges', 'aria-hidden': 'true' });
+  const vertexLayer = svg('g', { class: 'cb-network-vertices' });
+  canvas.append(edgeLayer, vertexLayer);
+  container.append(canvas);
+
+  const edgeEls = model.edges.map((edge) => {
+    const line = svg('line', { class: 'cb-network-edge', 'data-kind': edge.kind });
+    edgeLayer.append(line);
+    return { ...edge, line };
+  });
+  const vertices = new Map<string, SVGGElement>();
+  let selection: NetworkSelection = {
+    nodeIds: new Set(map.nodes.map((n) => n.id)),
+    sourceIds: new Set(map.results.map((s) => s.id)),
+    selectedNodeId: null,
+    selectedSourceId: null,
+  };
+  let viewport: NetworkViewport = { ...HOME_VIEW };
+
+  const tools = document.createElement('div');
+  tools.className = 'cb-network-tools';
+  tools.setAttribute('role', 'group');
+  tools.setAttribute('aria-label', 'Harita görüntüleme kontrolleri');
+  const zoomOut = htmlButton('−', 'Uzaklaştır');
+  const zoomIn = htmlButton('+', 'Yakınlaştır');
+  const scale = document.createElement('span');
+  scale.className = 'cb-network-scale';
+  scale.setAttribute('aria-live', 'polite');
+  const home = htmlButton('Ortala', 'Haritayı ortala');
+  const reset = htmlButton('Düzeni sıfırla', 'Düğüm konumlarını sıfırla');
+  tools.append(zoomOut, scale, zoomIn, home, reset);
+  container.append(tools);
+  const hint = document.createElement('div');
+  hint.className = 'cb-network-hint';
+  hint.textContent = 'Sürükle · Tekerlekle yakınlaştır';
+  container.append(hint);
+
+  function showViewport() {
+    canvas.setAttribute(
+      'viewBox',
+      `${viewport.x} ${viewport.y} ${NETWORK_WIDTH / viewport.zoom} ${NETWORK_HEIGHT / viewport.zoom}`,
+    );
+    scale.textContent = `${Math.round(viewport.zoom * 100)}%`;
+    zoomIn.disabled = viewport.zoom >= MAX_NETWORK_ZOOM;
+    zoomOut.disabled = viewport.zoom <= MIN_NETWORK_ZOOM;
+  }
+  function pointAt(clientX: number, clientY: number) {
+    const screen = canvas.getScreenCTM();
+    if (!screen) return { x: NETWORK_WIDTH / 2, y: NETWORK_HEIGHT / 2 };
+    const point = new DOMPoint(clientX, clientY).matrixTransform(screen.inverse());
+    return { x: point.x, y: point.y };
+  }
+  function basicZoom(factor: number) {
+    viewport = zoomNetwork(viewport, viewport.zoom * factor, {
+      x: viewport.x + NETWORK_WIDTH / (2 * viewport.zoom),
+      y: viewport.y + NETWORK_HEIGHT / (2 * viewport.zoom),
+    });
+    showViewport();
+  }
+  zoomIn.addEventListener('click', () => basicZoom(1.2));
+  zoomOut.addEventListener('click', () => basicZoom(1 / 1.2));
+  home.addEventListener('click', () => {
+    viewport = { ...HOME_VIEW };
+    showViewport();
+  });
+  reset.addEventListener('click', () => {
+    for (const item of model.vertices) positions.set(item.key, { ...item });
+    viewport = { ...HOME_VIEW };
+    drawPositions();
+    showViewport();
+  });
+  canvas.addEventListener(
+    'wheel',
+    (event) => {
+      event.preventDefault();
+      const anchor = pointAt(event.clientX, event.clientY);
+      viewport = zoomNetwork(viewport, viewport.zoom * Math.exp(-event.deltaY * 0.0015), anchor);
+      showViewport();
+    },
+    { passive: false },
+  );
+
+  function enabled(vertex: NetworkVertex): boolean {
+    if (vertex.kind === 'query') return true;
+    if (!vertex.id) return false;
+    return vertex.kind === 'context'
+      ? selection.nodeIds.has(vertex.id)
+      : selection.sourceIds.has(vertex.id) &&
+          map.nodes.some((n) => selection.nodeIds.has(n.id) && n.resultIds.includes(vertex.id!));
+  }
+  function activate(vertex: NetworkVertex) {
+    if (!enabled(vertex)) return;
+    if (vertex.kind === 'source' && vertex.id) actions.selectSource(vertex.id);
+    else actions.selectContext(vertex.id);
+  }
+
+  for (const vertex of model.vertices) {
+    const group = svg('g', {
+      class: 'cb-network-vertex cb-network-' + vertex.kind,
+      'data-key': vertex.key,
+      role: 'button',
+      tabindex: 0,
+      'aria-label':
+        vertex.kind === 'query'
+          ? 'Tüm bağlamlar ve kaynaklar'
+          : vertex.kind === 'source'
+            ? `Kaynak: ${vertex.label}`
+            : `${vertex.label} — ${map.nodes.find((n) => n.id === vertex.id)?.resultIds.length ?? 0} kaynak`,
+    });
+    const title = svg('title');
+    title.textContent = vertex.label;
+    group.append(title);
+    // A transparent hit area improves pointer selection without increasing the visual dot radius.
+    group.append(svg('circle', { class: 'cb-network-hit', r: Math.max(vertex.radius + 8, 16) }));
+    group.append(svg('circle', { class: 'cb-network-ring', r: vertex.radius + 5 }));
+    group.append(svg('circle', { class: 'cb-network-dot', r: vertex.radius }));
+    if (vertex.kind !== 'source') {
+      const text = svg('text', {
+        class: 'cb-network-label',
+        'text-anchor': 'middle',
+        y: vertex.radius + 20,
+      });
+      for (const [index, line] of linesOf(vertex.label).entries()) {
+        const tspan = svg('tspan', { x: 0, dy: index === 0 ? 0 : 16 });
+        tspan.textContent = line;
+        text.append(tspan);
+      }
+      group.append(text);
+      if (vertex.kind === 'query') {
+        const marker = svg('text', {
+          class: 'cb-network-root-mark',
+          'text-anchor': 'middle',
+          y: 7,
+        });
+        marker.textContent = '◎';
+        group.append(marker);
+      }
+    }
+    group.addEventListener('click', () => {
+      if (suppressedClick === vertex.key) {
+        suppressedClick = null;
+        return;
+      }
+      activate(vertex);
+    });
+    group.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        activate(vertex);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        actions.selectContext(null);
+        vertices.get(ROOT_KEY)?.focus();
+        return;
+      }
+      const choices = model.vertices.filter(enabled);
+      const index = choices.findIndex((v) => v.key === vertex.key);
+      const next =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? choices.length - 1
+            : ['ArrowRight', 'ArrowDown'].includes(event.key)
+              ? (index + 1) % choices.length
+              : ['ArrowLeft', 'ArrowUp'].includes(event.key)
+                ? (index - 1 + choices.length) % choices.length
+                : -1;
+      if (next >= 0) {
+        event.preventDefault();
+        const item = choices[next];
+        if (item) vertices.get(item.key)?.focus();
+      }
+    });
+    vertexLayer.append(group);
+    vertices.set(vertex.key, group);
+  }
+  // Source dots and context circles are bounded in count, so updating their edges is inexpensive.
+  function drawPositions() {
+    for (const [key, vertex] of positions)
+      vertices.get(key)?.setAttribute('transform', `translate(${vertex.x} ${vertex.y})`);
+    for (const edge of edgeEls) {
+      const from = positions.get(edge.from),
+        to = positions.get(edge.to);
+      if (!from || !to) continue;
+      edge.line.setAttribute('x1', String(from.x));
+      edge.line.setAttribute('y1', String(from.y));
+      edge.line.setAttribute('x2', String(to.x));
+      edge.line.setAttribute('y2', String(to.y));
+    }
+  }
+
+  let drag: {
+    pointerId: number;
+    key: string | null;
+    startX: number;
+    startY: number;
+    initial: { x: number; y: number };
+    moved: boolean;
+    units: number;
+  } | null = null;
+  let suppressedClick: string | null = null;
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || drag) return;
+    const target =
+      event.target instanceof Element
+        ? event.target.closest<SVGGElement>('.cb-network-vertex')
+        : null;
+    const key = target?.dataset['key'] ?? null;
+    const vertex = key ? positions.get(key) : undefined;
+    if (vertex && !enabled(vertex)) return;
+    const matrix = canvas.getScreenCTM();
+    if (!matrix) return;
+    suppressedClick = null;
+    drag = {
+      pointerId: event.pointerId,
+      key: key === ROOT_KEY ? null : key,
+      startX: event.clientX,
+      startY: event.clientY,
+      initial:
+        vertex && key !== ROOT_KEY
+          ? { x: vertex.x, y: vertex.y }
+          : { x: viewport.x, y: viewport.y },
+      moved: false,
+      units: 1 / Math.abs(matrix.a),
+    };
+    // Do not capture on pointerdown: a simple click must still reach the vertex.
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    const active = drag;
+    if (!active || event.pointerId !== active.pointerId) return;
+    const dx = event.clientX - active.startX,
+      dy = event.clientY - active.startY;
+    if (!active.moved && Math.hypot(dx, dy) < 5) return;
+    if (!active.moved) {
+      active.moved = true;
+      canvas.setPointerCapture(event.pointerId);
+      container.dataset['dragging'] = 'true';
+    }
+    if (active.key) {
+      const vertex = positions.get(active.key);
+      if (vertex) {
+        Object.assign(
+          vertex,
+          clampPosition(active.initial.x + dx * active.units, active.initial.y + dy * active.units),
+        );
+        drawPositions();
+      }
+    } else {
+      viewport = clampViewport({
+        ...viewport,
+        x: active.initial.x - dx * active.units,
+        y: active.initial.y - dy * active.units,
+      });
+      showViewport();
+    }
+  });
+  function endDrag(event: PointerEvent) {
+    if (drag?.pointerId !== event.pointerId) return;
+    if (drag.moved && drag.key) suppressedClick = drag.key;
+    drag = null;
+    delete container.dataset['dragging'];
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+  }
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('pointerleave', (event) => {
+    if (drag && !drag.moved) endDrag(event);
+  });
+  canvas.addEventListener('lostpointercapture', endDrag);
+
+  drawPositions();
+  showViewport();
+  return {
+    element: container,
+    focusVertex(key) {
+      vertices.get(key)?.focus();
+    },
+    update(next) {
+      selection = next;
+      const selectedKey = next.selectedNodeId ? contextKey(next.selectedNodeId) : ROOT_KEY;
+      const selectedSource = next.selectedSourceId ? sourceKey(next.selectedSourceId) : null;
+      for (const vertex of model.vertices) {
+        const group = vertices.get(vertex.key);
+        if (!group) continue;
+        const visible = enabled(vertex);
+        const active = vertex.key === selectedKey || vertex.key === selectedSource;
+        group.dataset['visible'] = String(visible);
+        group.dataset['active'] = String(active);
+        group.dataset['dimmed'] = String(
+          vertex.kind === 'context' && Boolean(next.selectedNodeId) && !active,
+        );
+        group.setAttribute('aria-pressed', String(active));
+        group.setAttribute('aria-disabled', String(!visible));
+        group.setAttribute('tabindex', visible ? '0' : '-1');
+      }
+      for (const edge of edgeEls) {
+        const from = positions.get(edge.from),
+          to = positions.get(edge.to);
+        const visible = Boolean(from && to && enabled(from) && enabled(to));
+        const active =
+          Boolean(next.selectedNodeId || selectedSource) &&
+          (edge.from === selectedKey || edge.to === selectedKey || edge.to === selectedSource);
+        edge.line.dataset['visible'] = String(visible);
+        edge.line.dataset['active'] = String(active);
+      }
+    },
+  };
+}

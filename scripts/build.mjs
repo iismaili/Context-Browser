@@ -12,9 +12,10 @@ async function copyStaticAssets() {
   const rendererDist = path.join(distDir, 'renderer');
   await mkdir(rendererDist, { recursive: true });
   await cp(path.join(rootDir, 'src/renderer/index.html'), path.join(rendererDist, 'index.html'));
-  await cp(
-    path.join(rootDir, 'src/renderer/src/styles/main.css'),
-    path.join(rendererDist, 'main.css'),
+  await Promise.all(
+    ['main.css', 'context.css'].map((file) =>
+      cp(path.join(rootDir, 'src/renderer/src/styles', file), path.join(rendererDist, file)),
+    ),
   );
 }
 

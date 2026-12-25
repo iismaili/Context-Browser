@@ -30,7 +30,7 @@ npm run format:check
 npm run build
 ```
 
-İlk paket bir UI ekranı veya canlı arama motoru entegrasyonu değildir. Sıradaki adım, renderer arayüzünün bu oturum ve adaptör katmanına bağlanmasıdır.
+R01 bir UI ekranı veya canlı arama motoru entegrasyonu değildi. R02, arayüzü bu oturum ve adaptör katmanına bağlar.
 
 ## R01 yerel doğrulama (25 Aralık 2026)
 
@@ -40,3 +40,65 @@ npm run build
 - Proje build ve ayrı renderer browser-platform bundle: başarılı.
 - Canlı Electron UI ve gerçek preload entegrasyonu: henüz test edilmedi.
 - GitHub push/merge: yapılmadı; kaynak ZIP üzerinden çalışıldı.
+
+## R02 — Bağlam arama çalışma alanı (25 Aralık 2026)
+
+- Kompakt arama paneli mevcut sekme ve adres çubuğunu korur; sekme bazlı sorgu taslağı, arama, iptal, tekrar deneme ve sonuç özeti sunar.
+- `workspace-controller.ts` sekme yaşam döngüsünü R01 oturumlarıyla bağlar; arka plan yanıtları aktif sekmeyi değiştirmez.
+- `workspace-view.ts` ve `styles/context.css` ortak, erişilebilir arama bileşenleri, grafik odaklı bağlam görünümü, kaynak listesi, açık/koyu tema ve dar ekran düzeni sağlar.
+- Tam ekran sonuç düzeni bağımsız önizlemede kullanılabilir. Yerel, deterministik test verileri açıkça örnek olarak etiketlenir. Bu önizleme üretim renderer paketine gömülmez.
+- Uygulama içindeki WebContentsView tüm içerik bölgesini kapladığı için arama paneli mevcut IPC'nin 240 piksel chrome sınırında tutulur. Tam sonuç yüzeyinin gerçek Electron penceresine entegrasyonu, main/preload ekip sözleşmesiyle ayrıca yapılmalıdır. Kaynak açma ve harita etkileşimleri R03 ile eklenmiştir; ayrıntılar aşağıda.
+
+### Önizleme
+
+```bash
+npm run preview:build
+```
+
+`dist/preview/context-browser-graph-studio.html` dosyasını tarayıcıda açın. Ağ ve API anahtarı gerektirmez. Üç örnek sorgu, sekme geçişi, boş sonuçlar, iptal ve tekrar deneme durumları test edilebilir.
+
+### R02 doğrulama
+
+- Vitest: 9 dosya, 70 test (R01 dahil 29 yeni) başarılı.
+- TypeScript, ESLint, Prettier, üretim build ve offline önizleme build: başarılı.
+- Gerçek headless Chromium: açılış, arama, bağımsız sekme taslakları, boş sonuç, iptal, hata/tekrar deneme, sekme açma/kapatma, mobil boyut ve koyu tema kontrol edildi. Konsol veya sayfa hatası gözlenmedi.
+- Renderer kompakt paneli: bulunmayan ve taklit edilen bridge ile test edildi; panel chrome sınırını aşmadan çalıştı.
+- Gerçek Electron main/preload IPC ve native WebContentsView yerleşimi: henüz uçtan uca doğrulanmadı.
+
+## R03 — Etkileşimli bağlam haritası (25 Aralık 2026)
+
+- `map-model.ts`: yalnızca ortak sonuç kimlikleri ile doğrulanan gerçek ortak kaynak ilişkileri, Türkçe karakterleri de kapsayan bağlam ve kaynak metin filtreleri.
+- `map-view.ts`: merkez sorgu, seçilebilir düğümler, çizgiler, düğüm ayrıntıları, kaynak sayısı ve kaynak filtreleme. Tab, ok tuşları, Home/End, Enter/Space ve Escape ile gezinme. Dar ekranda grafik korunur ve erişilebilir bağlam seçicisi eklenir.
+- `workspace-controller.ts`: her sekme için bağımsız düğüm seçimi, filtreler ve en fazla 12 üst harita; `search.derive(mapId, nodeId)` üzerinden alt arama, doğru isteği yeniden deneme, iptal ve üst haritaya ağ çağrısı olmadan dönme.
+- Kaynak açma yalnızca güncel haritadaki görünür kaynak kimliği ve yeniden doğrulanan HTTP(S) adresi ile mevcut `contextBrowser.tabs.create(url)` üzerinden yapılır. Renderer'da yeni IPC, genel ağ erişimi, uzak HTML veya `window.open` yoktur.
+- Yerel tarayıcı kabuğunda (240 px chrome sınırı) düğüm ve kaynak seçicileri, alt arama ve güvenli yeni sekme açma kontrolleri bulunur. Tam görsel harita mevcut offline önizlemede ve yeniden kullanılabilir renderer bileşeninde hazırdır. Tam ekran native yerleşim ve canlı motor IPC'si ekip bağımlılığıdır.
+- Önizleme, gerçek deterministik test motorunun üç kök sorgu ve iki alt arama seviyesini derleme sırasında hazırlar. Örnek URL'leri açmaz; dış ağ erişimi yoktur. Önizleme verileri üretim paketinde bulunmaz.
+- Haritalar arası kalıcı çapraz bağlantılar ve sayfalama R04 kapsamındadır; bu aşamada yalnızca aynı haritadaki ortak kaynak ilişkileri çizilir.
+
+### R03 doğrulama
+
+```bash
+npm run typecheck
+npm test
+npm run lint
+npm run format:check
+npm run build
+npm run preview:build
+```
+
+- Vitest: 10 dosya, 81 test (11 R03, 40 renderer çalışmasında yeni, 41 önceden mevcut).
+- Chromium: düğüm seçimi ve metin filtreleri, klavye, iki seviyeli alt arama, geri dönüş, iptal, sekme izolasyonu, kaynak açma simülasyonu, açık/koyu tema ve mobil düzen.
+- Üretim renderer paneli: köprünün yokluğunda güvenli devre dışı durum, test köprüsü ile alt arama ve mevcut sekme oluşturma API'sine doğrulanmış URL aktarımı; chrome yüksekliği 240 px sınırını aşmaz.
+- Gerçek Electron WebContentsView ve main/preload motor köprüsü henüz uçtan uca doğrulanmadı.
+
+
+## R02/R03 tasarım revizyonu — Graph Studio (25 Aralık 2026)
+
+Kullanıcı isteği doğrultusunda kart odaklı sonuç ekranı, bilgi grafiği yaklaşımından esinlenen özgün bir araştırma çalışma alanına dönüştürüldü.
+
+- `network-model.ts`: merkezde arama sorgusu, çevresinde bağlam düğümleri ve bütün kaynakların ayrı noktalar olarak yer aldığı deterministik ağ. Birden fazla bağlamdaki kaynak aynı düğüm üzerinden gerçek üyelik bağlantılarını gösterir. Yeni bağımlılık yoktur.
+- `network-view.ts`: SVG çizimi, bağlam ve kaynak seçimi, yakınlaştırma/uzaklaştırma, kaydırma, düğüm sürükleme, ortalama, düzen sıfırlama, klavye gezinmesi. Sürüklenen yerleşim geçici görsel durumdur; harita yeniden oluşturulduğunda deterministik düzene döner.
+- `map-view.ts`: seçili düğüm ve kaynak bilgileri sağdaki inceleme paneline yansır; kaynak ve bağlam filtreleri, iki seviyeli önizleme keşfi ve mevcut güvenli kaynak açma yöntemi korunur.
+- Varsayılan koyu grafit/indigo/turkuaz palet, açık tema düğmesi, dar ekranlarda duyarlı grafik alanı ve seçim kontrolü.
+- 84 birim testi, TypeScript, lint, format ve üretim/önizleme derlemeleri başarılı.
+- Gerçek ağ sonuçları için main/preload köprüsü ve tam ekran Electron yerleşimi bağımlılığı devam eder; offline HTML önizleme örnek verileri açıkça etiketler.
