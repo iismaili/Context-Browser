@@ -1,5 +1,7 @@
 /** Native integration smoke entry, bundled only by qa-electron.mjs; never in the shipped app. */
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { createServer } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { app, webContents } from 'electron';
@@ -9,6 +11,25 @@ const profile = process.env.CONTEXT_BROWSER_QA_PROFILE;
 if (!profile) throw new Error('Run through npm run test:electron');
 app.setPath('userData', profile);
 const server = createServer((req, res) => {
+  if (req.url?.startsWith('/search?')) {
+    const query = new URL(req.url, 'http://localhost').searchParams.get('q');
+    const send = () => {
+      if (res.destroyed) return;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({
+          results: Array.from({ length: 20 }, (_, i) => ({
+            title: query + ' fixture ' + (i + 1),
+            content: 'test source with topic ' + i,
+            url: 'http://127.0.0.1:' + server.address().port + '/source/' + i,
+          })),
+        }),
+      );
+    };
+    if (query === 'slow-qa') setTimeout(send, 3000).unref();
+    else send();
+    return;
+  }
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.end(
     `<!doctype html><html lang="en"><title>R05 local fixture</title><p>Local test document</p><a href="/second">Next</a></html>`,
@@ -43,6 +64,9 @@ async function main() {
   const { port } = server.address();
   const origin = `http://127.0.0.1:${port}`;
   process.env.CONTEXT_BROWSER_DEFAULT_URL = origin + '/';
+  process.env.CONTEXT_BROWSER_SEARXNG_ORIGIN = origin;
+  delete process.env.CONTEXT_BROWSER_BRAVE_API_KEY;
+  delete process.env.CONTEXT_BROWSER_SERPAPI_API_KEY;
   await app.whenReady();
   const { window } = createMainWindow();
   const ui = window.webContents;
@@ -63,7 +87,11 @@ async function main() {
   assertPrefs(ui);
   assertPrefs(remote);
   assert.deepEqual(await ui.executeJavaScript('Object.keys(window.contextBrowser).sort()'), [
+    'cache',
+    'history',
     'layout',
+    'search',
+    'settings',
     'tabs',
   ]);
   assert.equal(await ui.executeJavaScript('typeof require'), 'undefined');
@@ -125,32 +153,165 @@ async function main() {
     'native forward navigation',
   );
 
-  // Exercise actual native renderer controls & real preload boundary.
-  await ui.executeJavaScript("document.querySelector('#context-toggle').click()");
+  // Graph-first startup: the search surface is already visible.
   await until(
     () => ui.executeJavaScript("!document.querySelector('#context-dock').hidden"),
     'context dock',
   );
+  const remoteView = window.contentView.children.find((view) => view.webContents?.id === remote.id);
+  assert(remoteView);
+  assert.equal(remoteView.getBounds().height, 0);
   assert.equal(
-    await ui.executeJavaScript("document.querySelector('.cb-search-button').disabled"),
-    true,
+    await ui.executeJavaScript("document.querySelector('.cb-graph-launch').hidden"),
+    false,
   );
-  await ui.executeJavaScript("document.querySelector('.cb-r04-nav-button:nth-child(3)').click()");
   assert.equal(
     await ui.executeJavaScript(
-      "document.querySelector('.cb-r04-provider-controls button').disabled",
+      "document.querySelector('.cb-launch-center .cb-search-input') !== null",
     ),
     true,
+  );
+  const screenshotDir = process.env.CONTEXT_BROWSER_QA_SCREENSHOT_DIR;
+  if (screenshotDir)
+    await writeFile(path.join(screenshotDir, 'launch-dark.png'), (await ui.capturePage()).toPNG());
+
+  assert.equal(
+    await ui.executeJavaScript(
+      "document.querySelector('#context-dock').getBoundingClientRect().height > 400",
+    ),
+    true,
+  );
+  await ui.executeJavaScript(`(() => {
+    const input = document.querySelector('.cb-search-input');
+    input.value = 'Native graph test'; input.dispatchEvent(new Event('input', {bubbles:true}));
+    document.querySelector('.cb-search-button').click();
+  })()`);
+  await until(
+    () => ui.executeJavaScript("Boolean(document.querySelector('.cb-network-canvas'))"),
+    'real context graph',
+  );
+  assert.equal(
+    await ui.executeJavaScript(
+      "document.querySelectorAll('.cb-network-results .cb-network-source').length",
+    ),
+    20,
+  );
+  assert.equal(
+    await ui.executeJavaScript(
+      "document.querySelectorAll('.cb-network-results .cb-network-edge').length",
+    ),
+    20,
+  );
+  assert.equal(
+    await ui.executeJavaScript("document.querySelectorAll('.cb-map-source-list').length"),
+    0,
+  );
+  assert.equal(
+    await ui.executeJavaScript("document.querySelector('.cb-result-root-title').textContent"),
+    'Native graph test',
+  );
+  await sleep(150);
+  if (screenshotDir)
+    await writeFile(path.join(screenshotDir, 'results-dark.png'), (await ui.capturePage()).toPNG());
+  await ui.executeJavaScript("document.querySelector('.cb-theme-toggle').click()");
+  assert.equal(
+    await ui.executeJavaScript('document.documentElement.dataset.contextTheme'),
+    'light',
+  );
+  await sleep(100);
+  if (screenshotDir)
+    await writeFile(
+      path.join(screenshotDir, 'results-light.png'),
+      (await ui.capturePage()).toPNG(),
+    );
+  await ui.executeJavaScript("document.querySelector('.cb-theme-toggle').click()");
+  await ui.executeJavaScript(
+    "document.querySelector('.cb-graph-switch button:nth-child(2)').click()",
+  );
+  assert(await ui.executeJavaScript("document.querySelectorAll('.cb-network-context').length > 0"));
+  await ui.executeJavaScript(
+    "document.querySelector('.cb-graph-switch button:first-child').click()",
+  );
+  const stored = await ui.executeJavaScript('window.contextBrowser.history.list()');
+  assert(stored.ok && stored.data.length === 1 && stored.data[0].results.length === 20);
+  const map = stored.data[0];
+  const missing = await ui.executeJavaScript(
+    `window.contextBrowser.search.run({requestId:'qa_missing',tabId:'nonexistent',query:'x'})`,
+  );
+  assert(!missing.ok && missing.error.code === 'NOT_FOUND');
+  const derived = await ui.executeJavaScript(
+    `window.contextBrowser.search.derive(${JSON.stringify({ tabId, requestId: 'qa_derive', mapId: map.id, nodeId: map.nodes[0].id })})`,
+  );
+  assert(derived.ok && derived.data.parentMapId === map.id);
+  const links = await ui.executeJavaScript(
+    `window.contextBrowser.history.crossLinks(${JSON.stringify({ mapId: map.id })})`,
+  );
+  assert(links.ok);
+  const test = await ui.executeJavaScript(
+    "window.contextBrowser.settings.testConnection({providerId:'searxng'})",
+  );
+  assert(test.ok && test.data.status === 'ok');
+  const stats = await ui.executeJavaScript('window.contextBrowser.cache.stats()');
+  assert(stats.ok && stats.data.entries >= 2);
+  const cleared = await ui.executeJavaScript('window.contextBrowser.cache.clear()');
+  assert(cleared.ok && cleared.data.entries === 0);
+  const keptHistory = await ui.executeJavaScript('window.contextBrowser.history.list()');
+  assert(keptHistory.ok && keptHistory.data.length === 2);
+  const slow = { tabId, requestId: 'qa_cancel', query: 'slow-qa' };
+  await ui.executeJavaScript(
+    `window.__slowQa = window.contextBrowser.search.run(${JSON.stringify(slow)}); true`,
+  );
+  await sleep(150);
+  const ack = await ui.executeJavaScript(
+    `window.contextBrowser.search.cancel(${JSON.stringify({ tabId, requestId: slow.requestId })})`,
+  );
+  assert(ack.ok && ack.data.cancelled);
+  const cancelled = await ui.executeJavaScript('window.__slowQa');
+  assert(!cancelled.ok && cancelled.error.code === 'CANCELLED');
+  await ui.executeJavaScript("document.querySelector('#context-toggle').click()");
+  await until(
+    () => ui.executeJavaScript("document.querySelector('#context-dock').hidden"),
+    'web mode restored',
   );
   await sleep(200);
   const chromeHeight = await ui.executeJavaScript(
     "document.querySelector('#browser-chrome').getBoundingClientRect().height",
   );
   assert(chromeHeight <= 240);
-  const remoteView = window.contentView.children.find((view) => view.webContents?.id === remote.id);
-  assert(remoteView);
   assert(remoteView.getBounds().y >= Math.floor(chromeHeight));
 
+  // Reopen the graph and use an actual result button to return to web mode.
+  await ui.executeJavaScript("document.querySelector('#context-toggle').click()");
+  await until(
+    () =>
+      ui.executeJavaScript(
+        "!document.querySelector('#context-dock').hidden && Boolean(document.querySelector('.cb-network-results .cb-network-source'))",
+      ),
+    'graph preserved after web mode',
+  );
+  await ui.executeJavaScript(
+    "document.querySelector('.cb-network-results .cb-network-source').dispatchEvent(new MouseEvent('click',{bubbles:true}))",
+  );
+  const openedSource = await until(async () => {
+    const state = await ui.executeJavaScript('window.contextBrowser.tabs.getAll()');
+    return state.ok && state.data.tabs.find((t) => t.url.startsWith(origin + '/source/'));
+  }, 'actual source tab');
+  await until(
+    () => ui.executeJavaScript("document.querySelector('#context-dock').hidden"),
+    'source returned to web',
+  );
+  const sourceContents = await until(
+    () =>
+      webContents
+        .getAllWebContents()
+        .find((c) => c.getURL() === openedSource.url && !c.isLoading()),
+    'source contents',
+  );
+  assertPrefs(sourceContents);
+  assert.equal(await sourceContents.executeJavaScript('typeof window.contextBrowser'), 'undefined');
+  await ui.executeJavaScript(
+    `window.contextBrowser.tabs.close(${JSON.stringify(openedSource.id)})`,
+  );
   const created = await ui.executeJavaScript(
     `window.contextBrowser.tabs.create(${JSON.stringify(origin + '/second')})`,
   );
@@ -173,6 +334,44 @@ async function main() {
   await closed;
   await until(() => remote.isDestroyed(), 'native view destruction');
   console.log('R05_NATIVE_SHUTDOWN_PASS');
+  // Recreate native shell (new engine + DB connection), without re-running the search.
+  const reopened = createMainWindow().window;
+  await until(
+    () =>
+      reopened.webContents.executeJavaScript(
+        "Boolean(window.contextBrowser && document.querySelector('[role=tab]'))",
+      ),
+    'reopened window',
+  );
+  const persisted = await reopened.webContents.executeJavaScript(
+    'window.contextBrowser.history.list()',
+  );
+  assert(
+    persisted.ok &&
+      persisted.data.some((m) => m.id === map.id) &&
+      persisted.data.some((m) => m.id === derived.data.id),
+  );
+  // Reopened native window also begins at graph home.
+  await until(
+    () => reopened.webContents.executeJavaScript("!document.querySelector('#context-dock').hidden"),
+    'reopened graph',
+  );
+  await reopened.webContents.executeJavaScript(
+    "document.querySelector('.cb-r04-nav-button:nth-child(2)').click()",
+  );
+  await until(
+    () =>
+      reopened.webContents.executeJavaScript(
+        "document.querySelectorAll('.cb-r04-history-item').length === 2",
+      ),
+    'history hydrated from SQLite',
+  );
+  const reopenedClosed = new Promise((resolve) => reopened.once('closed', resolve));
+  reopened.close();
+  await reopenedClosed;
+  console.log(
+    'R06_NATIVE_INTEGRATION_PASS: real IPC, HTTP provider adapter, TF-IDF, full graph, cancel, derive, persistent SQLite and restored history UI',
+  );
 }
 void main().then(
   () => {
