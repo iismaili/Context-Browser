@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
 import { createLogger, sanitizeErrorMessage } from '../shared/logger';
 import {
   configureTabWebSession,
@@ -12,6 +12,8 @@ import { TabManager } from './browser/tab-manager';
 import { DEFAULT_INITIAL_URL, parseAndValidateWebUrl } from './browser/url';
 import { IPC_EVENT_CHANNELS } from './ipc/channels';
 import { registerIpcHandlers } from './ipc/handlers';
+import { createContextRuntime } from './context-integration/runtime';
+import { registerContextIpc } from './context-integration/ipc';
 
 const logger = createLogger('main-window');
 
@@ -109,10 +111,23 @@ export function createMainWindow(): MainWindowHandle {
     },
   });
 
+  // Start in graph mode so the native web surface cannot cover the graph home during bootstrap.
+  tabManager.setContextMode(true);
+
   const disposeIpc = registerIpcHandlers(ipcMain, tabManager, {
     expectedSenderId: window.webContents.id,
     allowedRendererUrl,
   });
+
+  const disposeContext = registerContextIpc(
+    ipcMain,
+    tabManager,
+    {
+      expectedSenderId: uiContents.id,
+      allowedRendererUrl,
+    },
+    createContextRuntime(app.getPath('userData')),
+  );
 
   let resourcesReleased = false;
   const onLayoutTrigger = (): void => {
@@ -156,6 +171,7 @@ export function createMainWindow(): MainWindowHandle {
     window.removeListener('unmaximize', onLayoutTrigger);
     window.removeListener('enter-full-screen', onLayoutTrigger);
     window.removeListener('leave-full-screen', onLayoutTrigger);
+    disposeContext();
     tabManager.disposeAll();
     logger.info('Main window resources released');
   };
