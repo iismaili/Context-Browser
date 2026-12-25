@@ -11,6 +11,7 @@ import type {
 } from '../../shared/context-contracts';
 import { createContextClient } from '../src/context/context-client';
 import { mountContextWorkspace } from '../src/context/workspace-view';
+import { classifyOmnibox } from '../src/context/omnibox';
 
 declare const __DEMO_MAPS__: Record<string, ContextMap>;
 declare const __DEMO_DERIVED__: Record<string, ContextMap>;
@@ -156,6 +157,16 @@ const host = document.getElementById('preview-workspace');
 const tabList = document.getElementById('preview-tabs');
 const newTab = document.querySelector<HTMLButtonElement>('#preview-new-tab');
 const examples = document.getElementById('preview-examples');
+const address = document.querySelector<HTMLInputElement>('#preview-address');
+const addressForm = document.getElementById('preview-address-form');
+const control = document.getElementById('preview-control');
+const graph = document.getElementById('preview-graph');
+const feedback = document.getElementById('preview-feedback');
+function previewFeedback(message: string): void {
+  if (!feedback) return;
+  feedback.textContent = message;
+  feedback.hidden = !message;
+}
 
 if (!host || !tabList || !newTab || !examples) throw new Error('Preview DOM missing');
 
@@ -163,6 +174,12 @@ const workspace = mountContextWorkspace(host, {
   client,
   available: true,
   preview: true,
+  onStateChange: (state) => {
+    if (address && document.activeElement !== address) address.value = state.query;
+  },
+  focusOmnibox: () => address?.focus(),
+  onResearch: () => control?.setAttribute('aria-expanded', 'false'),
+  onCloseControl: () => control?.setAttribute('aria-expanded', 'false'),
   crossLinksAvailable: true,
   testAvailable: true,
   previewCache: __DEMO_CACHE__,
@@ -172,6 +189,40 @@ const workspace = mountContextWorkspace(host, {
     openSource: () => Promise.resolve('preview'),
   },
 });
+host.querySelector('.cb-launch-center')?.append(examples);
+control?.addEventListener('click', () => {
+  if (workspace.isControlOpen()) {
+    workspace.showResearch();
+    control.setAttribute('aria-expanded', 'false');
+  } else {
+    workspace.showControl();
+    control.setAttribute('aria-expanded', 'true');
+  }
+});
+graph?.addEventListener('click', () => {
+  workspace.showResearch();
+  control?.setAttribute('aria-expanded', 'false');
+  address?.focus();
+});
+addressForm?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!address) return;
+  const intent = classifyOmnibox(address.value);
+  if (intent.kind === 'invalid') {
+    previewFeedback(intent.message);
+    return;
+  }
+  if (intent.kind === 'navigate') {
+    previewFeedback(
+      'Çevrimdışı önizleme: gerçek web adresleri yalnızca Electron uygulamasında açılır.',
+    );
+    return;
+  }
+  previewFeedback('');
+  control?.setAttribute('aria-expanded', 'false');
+  address.blur();
+  void workspace.submitQuery(intent.query);
+});
 let tabs = [
   { id: 'tab_preview_jaguar', title: 'Araştırma 1' },
   { id: 'tab_preview_second', title: 'Araştırma 2' },
@@ -180,6 +231,10 @@ let active = tabs[0]?.id ?? null;
 
 function sync(): void {
   workspace.controller.syncTabs({ tabs, activeTabId: active });
+  if (address) {
+    address.value = workspace.controller.getState().query;
+    address.disabled = !active;
+  }
   if (!tabList || !newTab) return;
   tabList.replaceChildren();
   for (const [index, tab] of tabs.entries()) {
@@ -196,6 +251,7 @@ function sync(): void {
     select.addEventListener('click', () => {
       active = tab.id;
       sync();
+      control?.setAttribute('aria-expanded', 'false');
       workspace.focusSearch();
     });
     select.addEventListener('keydown', (event) => {
@@ -233,6 +289,7 @@ newTab.addEventListener('click', () => {
   tabs.push({ id, title: 'Yeni araştırma' });
   active = id;
   sync();
+  control?.setAttribute('aria-expanded', 'false');
   workspace.focusSearch();
 });
 
@@ -242,9 +299,8 @@ for (const query of ['Jaguar', 'Python', 'Yapay zekâ', 'Jaguar otomobil']) {
   sampleButton.textContent = query;
   sampleButton.addEventListener('click', () => {
     if (!active) return;
-    workspace.focusSearch();
-    workspace.controller.setQuery(query);
-    void workspace.controller.run();
+    control?.setAttribute('aria-expanded', 'false');
+    void workspace.submitQuery(query);
   });
   examples.append(sampleButton);
 }
