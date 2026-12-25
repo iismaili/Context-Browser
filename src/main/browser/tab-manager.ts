@@ -98,6 +98,7 @@ export class TabManager {
   private activeTabId: string | null = null;
   private chromeHeight: number;
   private disposed = false;
+  private contextMode = false;
 
   constructor(options: TabManagerOptions) {
     this.host = options.host;
@@ -333,6 +334,17 @@ export class TabManager {
     return { ok: true, data: { height: this.chromeHeight } };
   }
 
+  public setContextMode(enabled: boolean): IpcResult<{ enabled: boolean }> {
+    if (this.disposed)
+      return {
+        ok: false,
+        error: { code: 'INTERNAL_ERROR', message: 'Sekme yöneticisi kapatıldı.' },
+      };
+    this.contextMode = enabled;
+    this.updateLayout();
+    return { ok: true, data: { enabled } };
+  }
+
   public updateLayout(): void {
     if (!this.disposed) this.syncViewsVisibilityAndBounds();
   }
@@ -530,7 +542,7 @@ export class TabManager {
     const hiddenBounds: Rectangle = { x: 0, y: 0, width: 0, height: 0 };
 
     for (const [id, tab] of this.tabs) {
-      if (id === this.activeTabId) {
+      if (id === this.activeTabId && !this.contextMode) {
         tab.view.setBounds(activeBounds);
         tab.view.setVisible(true);
       } else {

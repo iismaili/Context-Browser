@@ -29,6 +29,32 @@ let draggedTabId: string | null = null;
 let lastReportedChromeHeight = 0;
 let shuttingDown = false;
 let chromeObserver: ResizeObserver | null = null;
+let fullscreenContext = false;
+let switchingContext = false;
+
+async function setContextVisible(visible: boolean): Promise<boolean> {
+  if (!contextDock || !contextToggle || switchingContext || shuttingDown) return false;
+  switchingContext = true;
+  contextToggle.setAttribute('aria-busy', 'true');
+  try {
+    if (fullscreenContext) {
+      const result = await window.contextBrowser.layout.setContextMode?.(visible);
+      if (!result?.ok || result.data.enabled !== visible) return false;
+    }
+    contextDock.hidden = !visible;
+    document.body.classList.toggle('context-mode', visible && fullscreenContext);
+    contextToggle.setAttribute('aria-expanded', String(visible));
+    contextToggle.textContent = visible ? 'Web’e dön' : 'Bağlam ara';
+    if (emptyState) emptyState.hidden = visible || Boolean(getActiveTab());
+    syncChromeHeight();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    switchingContext = false;
+    contextToggle.removeAttribute('aria-busy');
+  }
+}
 
 function getActiveTab(): TabSnapshot | undefined {
   if (!currentState.activeTabId) {
@@ -54,9 +80,10 @@ function syncChromeHeight(): void {
   }
   let height = Math.round(chromeEl.getBoundingClientRect().height);
   // Do not leave the dock hidden behind native WebContentsView if chrome overflows.
-  if (height > 240 && contextDock && !contextDock.hidden) {
+  if (!fullscreenContext && height > 240 && contextDock && !contextDock.hidden) {
     contextDock.hidden = true;
     contextToggle?.setAttribute('aria-expanded', 'false');
+    if (contextToggle) contextToggle.textContent = 'Bağlam ara';
     contextToggle?.focus();
     height = Math.round(chromeEl.getBoundingClientRect().height);
   }
@@ -257,7 +284,7 @@ function renderControls(): void {
   }
 
   if (emptyState) {
-    emptyState.hidden = hasActiveTab;
+    emptyState.hidden = hasActiveTab || Boolean(contextDock && !contextDock.hidden);
   }
 
   if (addressInput) {
@@ -405,6 +432,7 @@ function wireEvents(): void {
         addressInput.value = result.data.url;
         lastSyncedUrl = result.data.url;
         addressInput.blur();
+        if (fullscreenContext && contextDock && !contextDock.hidden) void setContextVisible(false);
       }
     });
   });
@@ -453,29 +481,43 @@ function bootstrap(): void {
   }
 
   if (contextDock && contextToggle) {
-    // The Phase 1 bridge has no context methods yet; optional names follow the handoff.
+    // Compatible with the old shell, but the integrated shell exposes the native workspace mode.
     const bridge = window.contextBrowser as typeof window.contextBrowser & ContextRendererBridge;
+    fullscreenContext = typeof bridge.layout.setContextMode === 'function';
+    if (fullscreenContext) {
+      document.body.append(contextDock);
+      contextDock.classList.add('native-workspace');
+    }
     contextWorkspace = mountContextWorkspace(contextDock, {
       client: createContextClient(bridge),
       available:
         typeof bridge.search?.run === 'function' && typeof bridge.search.cancel === 'function',
-      compact: true,
+      compact: !fullscreenContext,
       crossLinksAvailable: typeof bridge.history?.crossLinks === 'function',
       testAvailable: typeof bridge.settings?.testConnection === 'function',
       capabilities: {
         derive: typeof bridge.search?.derive === 'function',
         openSource: async (url) => {
           const result = await window.contextBrowser.tabs.create(url);
-          return result.ok ? 'opened' : 'failed';
+          if (!result.ok) return 'failed';
+          if (fullscreenContext && !(await setContextVisible(false))) return 'failed';
+          return 'opened';
         },
       },
     });
     contextToggle.addEventListener('click', () => {
-      contextDock.hidden = !contextDock.hidden;
-      contextToggle.setAttribute('aria-expanded', String(!contextDock.hidden));
-      syncChromeHeight();
-      if (!contextDock.hidden) contextWorkspace?.focusSearch();
+      const open = contextDock.hidden;
+      void setContextVisible(open).then((ok) => {
+        if (!ok) {
+          showFeedback('Çalışma alanı değiştirilemedi.');
+          return;
+        }
+        if (open) contextWorkspace?.focusSearch();
+        else contextToggle.focus();
+      });
     });
+    // Graph search is the native home screen, not a secondary results dock.
+    if (fullscreenContext) void setContextVisible(true);
   }
   installToolbarKeyboardFallback();
   wireEvents();

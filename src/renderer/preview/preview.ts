@@ -250,6 +250,5 @@ for (const query of ['Jaguar', 'Python', 'Yapay zekâ', 'Jaguar otomobil']) {
 }
 
 sync();
-workspace.controller.setQuery('Jaguar');
-void workspace.controller.run();
+
 window.addEventListener('beforeunload', () => workspace.destroy());

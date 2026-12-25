@@ -130,3 +130,7 @@ Kullanıcı isteği doğrultusunda kart odaklı sonuç ekranı, bilgi grafiği y
 - Gerçek Electron 45.8.2 testinde kapanış SIGTRAP hatası yeniden üretildi. Aşama 1 native yaşam döngüsüne sınırlı, sözleşmeyi değiştirmeyen düzeltme: WebContentsView'lar native parent yok edilmeden önce ayrılır ve kapatılır; IPC handler'lar pencere kapandıktan sonra temizlenir; dispose sonrası layout reddedilir; ResizeObserver kapanırken ayrılır. Tekrar testinde uygulama ve view kapanışı başarılı.
 - `npm run release:check` otomatik kalite kapısı, `npm run build:release` minify/sourcemap'siz paket, `npm run verify:release` CSP ve boyut/demoların ayrılığı kontrolü. `npm run test:electron` gerçek yerel IPC + WebContentsView testini izole profil ve loopback fixture ile yapar. Sandbox/devre dışı bırakma bayrağı kullanılmaz.
 - Ayrıntılı ölçüm ve kalan ekip bağımlılıkları: [HANDOFF.md](HANDOFF.md).
+
+## R06 — Native entegrasyon (25 Aralık 2026)
+
+R05 GitHub PR #3 ile birleştirildi. Sonraki yerel çalışma, mevcut motoru gerçek Electron IPC, tam ekran Graph Studio, SQLite geçmişi ve cache metrikleriyle birleştirir. Kurulum, yapılandırma, doğrulama ve ekip inceleme sınırları: [R06 entegrasyon notu](R06-INTEGRATION.md).

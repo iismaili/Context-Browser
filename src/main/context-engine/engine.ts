@@ -25,7 +25,7 @@ import {
   type SearchRunRequest,
   type TestConnectionRequest,
 } from '../../shared/context-contracts';
-import { createLogger, sanitizeErrorMessage } from '../../shared/logger';
+import { createLogger } from '../../shared/logger';
 import { buildQueryCacheKey, DailyQuotaTracker, QueryCache } from './cache-quota';
 import { FallbackClusteringOrchestrator } from './clustering';
 import { SearchProviderError, type SearchProviderChain } from './search-providers';
@@ -43,6 +43,7 @@ export interface ContextEngineOptions {
   idGenerator?: (prefix: string) => Id;
   resolveStoredMap?: (mapId: Id) => Promise<ContextMap | null> | ContextMap | null;
   listStoredMaps?: () => Promise<readonly ContextMap[]> | readonly ContextMap[];
+  maxKnownMaps?: number;
 }
 
 function defaultIdGenerator(prefix: string): Id {
@@ -66,6 +67,7 @@ export class ContextEngine implements ContextSearchEngineApi {
   private readonly listStoredMaps:
     (() => Promise<readonly ContextMap[]> | readonly ContextMap[]) | undefined;
 
+  private readonly maxKnownMaps: number;
   private readonly mapsById = new Map<Id, ContextMap>();
   private readonly inFlightRequests = new Map<string, AbortController>();
 
@@ -79,10 +81,17 @@ export class ContextEngine implements ContextSearchEngineApi {
     this.idGenerator = options.idGenerator ?? defaultIdGenerator;
     this.resolveStoredMap = options.resolveStoredMap;
     this.listStoredMaps = options.listStoredMaps;
+    this.maxKnownMaps = Math.max(1, options.maxKnownMaps ?? 500);
   }
 
   public registerMap(map: ContextMap): void {
+    this.mapsById.delete(map.id);
     this.mapsById.set(map.id, map);
+    while (this.mapsById.size > this.maxKnownMaps) {
+      const first = this.mapsById.keys().next().value;
+      if (first === undefined) break;
+      this.mapsById.delete(first);
+    }
   }
 
   public async getMap(mapId: Id): Promise<ContextMap | null> {
@@ -93,7 +102,7 @@ export class ContextEngine implements ContextSearchEngineApi {
     if (this.resolveStoredMap) {
       const persisted = await this.resolveStoredMap(mapId);
       if (persisted) {
-        this.mapsById.set(persisted.id, persisted);
+        this.registerMap(persisted);
         return persisted;
       }
     }
@@ -109,6 +118,11 @@ export class ContextEngine implements ContextSearchEngineApi {
       }
     }
     return [...combined.values()];
+  }
+
+  public cancelAll(): void {
+    for (const controller of this.inFlightRequests.values()) controller.abort();
+    this.inFlightRequests.clear();
   }
 
   public getCacheStats(): CacheStatsSnapshot {
@@ -307,8 +321,16 @@ export class ContextEngine implements ContextSearchEngineApi {
     const cacheKey = buildQueryCacheKey(params.query, params.parentContext);
     const cachedHit = this.cache.get(cacheKey);
     if (cachedHit) {
-      this.mapsById.set(cachedHit.id, cachedHit);
+      this.registerMap(cachedHit);
       return { ok: true, data: cachedHit };
+    }
+
+    if (!this.searchProviders.hasConfiguredProvider()) {
+      return this.failOutcome(
+        'UNAVAILABLE',
+        'Etkinleştirilmiş bir arama sağlayıcısı bulunamadı.',
+        false,
+      );
     }
 
     if (!this.quota.tryConsume(1)) {
@@ -339,6 +361,9 @@ export class ContextEngine implements ContextSearchEngineApi {
         signal: controller.signal,
       });
 
+      if (controller.signal.aborted)
+        return this.failOutcome('CANCELLED', 'Arama isteği iptal edildi.', false);
+
       const createdMap: ContextMap = {
         id: this.idGenerator('map'),
         query: params.query,
@@ -364,7 +389,7 @@ export class ContextEngine implements ContextSearchEngineApi {
       }
 
       this.cache.set(cacheKey, createdMap);
-      this.mapsById.set(createdMap.id, createdMap);
+      this.registerMap(createdMap);
       return { ok: true, data: createdMap };
     } catch (error: unknown) {
       if (controller.signal.aborted) {
@@ -373,9 +398,7 @@ export class ContextEngine implements ContextSearchEngineApi {
       if (error instanceof SearchProviderError) {
         return this.failOutcome(error.code, error.message, error.retryable);
       }
-      logger.error('Unexpected error during search execution', {
-        reason: sanitizeErrorMessage(error),
-      });
+      logger.error('Unexpected error during search execution');
       return this.failOutcome('INTERNAL', 'Arama işlenirken beklenmeyen bir hata oluştu.', false);
     } finally {
       if (this.inFlightRequests.get(inFlightKey) === controller) {

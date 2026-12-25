@@ -340,3 +340,42 @@ describe('R03 exploration session', () => {
     expect(await workspace.openSource(map.id, map.results[0]!.id)).toBe('failed');
   });
 });
+
+describe('R07 query-centric result network', () => {
+  it('places each result once, directly connected to the centered query, without label overlap', async () => {
+    const { search } = fixture();
+    const {
+      buildResultNetwork,
+      RESULT_NETWORK_WIDTH,
+      RESULT_NETWORK_HEIGHT,
+      RESULT_NODE_WIDTH,
+      RESULT_NODE_HEIGHT,
+    } = await import('../src/renderer/src/context/network-model');
+    const map = await search();
+    for (let n = 0; n <= 20; n++) {
+      const result = buildResultNetwork({ ...map, results: map.results.slice(0, n) });
+      const vertices = result.vertices.slice(1);
+      expect(result.vertices[0]).toMatchObject({
+        key: ROOT_KEY,
+        label: map.query,
+        x: RESULT_NETWORK_WIDTH / 2,
+        y: RESULT_NETWORK_HEIGHT / 2,
+      });
+      expect(vertices.length).toBe(n);
+      expect(result.edges).toEqual(
+        vertices.map((v) => ({ from: ROOT_KEY, to: v.key, kind: 'source' })),
+      );
+      expect(vertices.map((v) => v.id)).toEqual(map.results.slice(0, n).map((s) => s.id));
+      for (const [i, a] of vertices.entries()) {
+        expect(a.x - RESULT_NODE_WIDTH / 2).toBeGreaterThanOrEqual(0);
+        expect(a.x + RESULT_NODE_WIDTH / 2).toBeLessThanOrEqual(RESULT_NETWORK_WIDTH);
+        expect(a.y - RESULT_NODE_HEIGHT / 2).toBeGreaterThanOrEqual(0);
+        expect(a.y + RESULT_NODE_HEIGHT / 2).toBeLessThanOrEqual(RESULT_NETWORK_HEIGHT);
+        for (const b of vertices.slice(i + 1))
+          expect(
+            Math.abs(a.x - b.x) >= RESULT_NODE_WIDTH || Math.abs(a.y - b.y) >= RESULT_NODE_HEIGHT,
+          ).toBe(true);
+      }
+    }
+  });
+});

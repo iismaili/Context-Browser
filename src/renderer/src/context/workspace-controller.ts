@@ -49,6 +49,7 @@ export class ContextWorkspaceController {
   private readonly sessions = new Map<string, TabWorkspace>();
   private activeTabId: string | null = null;
   private readonly recentMaps = new Map<string, ContextMap>();
+  private disposed = false;
 
   constructor(
     private readonly client: ContextClient,
@@ -121,9 +122,22 @@ export class ContextWorkspaceController {
     this.publish();
   }
 
-  /** Bounded, session-only history; no SQLite, localStorage or new bridge method. */
+  /** Bounded history, hydrated from main-process SQLite when available. */
   public getRecentMaps(): readonly ContextMap[] {
     return [...this.recentMaps.values()].reverse();
+  }
+
+  public async loadHistory(): Promise<'loaded' | 'session' | 'failed'> {
+    if (!this.client.listHistory) return 'session';
+    const result = await this.client.listHistory();
+    if (this.disposed || !result.ok) return 'failed';
+    // Preserve searches finished while the history request was in progress.
+    const live = [...this.recentMaps.values()];
+    this.recentMaps.clear();
+    for (const map of [...result.data].reverse()) this.rememberMap(map);
+    for (const map of live) this.rememberMap(map);
+    this.publish();
+    return 'loaded';
   }
 
   public reopenRecentMap(mapId: string, nodeId?: string): boolean {
@@ -294,6 +308,7 @@ export class ContextWorkspaceController {
   }
 
   public dispose(): void {
+    this.disposed = true;
     this.activeTabId = null;
     for (const { session } of this.sessions.values()) session.dispose();
     this.sessions.clear();

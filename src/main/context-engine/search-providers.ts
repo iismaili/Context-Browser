@@ -7,7 +7,7 @@ import {
   type SearchProviderId,
   type Source,
 } from '../../shared/context-contracts';
-import { createLogger, sanitizeErrorMessage } from '../../shared/logger';
+import { createLogger } from '../../shared/logger';
 import { isAllowedNavigationUrl } from '../browser/url';
 
 const logger = createLogger('search-providers');
@@ -109,16 +109,14 @@ export async function executeBoundedFetch(
       ...init,
       signal: controller.signal,
     });
-  } catch (error: unknown) {
+  } catch {
     if (externalSignal?.aborted) {
       throw new SearchProviderError('CANCELLED', 'Arama isteği iptal edildi.', false);
     }
     if (timedOut) {
       throw new SearchProviderError('TIMEOUT', 'Arama sağlayıcısı zaman aşımına uğradı.', true);
     }
-    logger.warn('Search provider network request failed', {
-      reason: sanitizeErrorMessage(error),
-    });
+    logger.warn('Search provider network request failed');
     throw new SearchProviderError('OFFLINE', 'Arama sağlayıcısına ağ bağlantısı kurulamadı.', true);
   } finally {
     clearTimeout(timer);
