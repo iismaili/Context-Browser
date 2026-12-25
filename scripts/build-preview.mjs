@@ -123,10 +123,16 @@ try {
   const html = `<!doctype html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash(js)}'; style-src 'sha256-${hash(css)}'; connect-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Context Browser · Graph Studio önizleme</title><style>${css}</style></head>
+<title>Context Browser · R08 önizleme</title><style>${css}</style></head>
 <body><header class="preview-chrome"><div class="preview-top"><span class="preview-app-name">Context Browser</span>
 <div id="preview-tabs" class="preview-tablist" role="tablist" aria-label="Örnek araştırma sekmeleri"></div>
-<button id="preview-new-tab" type="button" class="preview-new-tab" aria-label="Yeni araştırma sekmesi">+</button></div></header>
+<button id="preview-new-tab" type="button" class="preview-new-tab" aria-label="Yeni araştırma sekmesi">+</button></div>
+<div class="nav-row" aria-label="Önizleme araç çubuğu">
+<div class="nav-controls"><button type="button" class="icon-btn" disabled title="Çevrimdışı önizleme">←</button><button type="button" class="icon-btn" disabled title="Çevrimdışı önizleme">→</button></div>
+<form id="preview-address-form" class="address-form" role="search"><label class="visually-hidden" for="preview-address">Adres veya arama sorgusu</label><input id="preview-address" class="address-input" type="text" inputmode="search" placeholder="Adres veya konu ara" autocomplete="off"><button type="submit" class="go-btn" aria-label="Git veya ara">→</button></form>
+<button id="preview-graph" type="button" class="chrome-tool graph-toggle" aria-label="Araştırmaya dön" title="Araştırma"><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19"><path d="M7 6l10 6-10 6M7 6v12" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="7" cy="6" r="2.6" fill="currentColor"/><circle cx="7" cy="18" r="2.6" fill="currentColor"/><circle cx="17" cy="12" r="2.6" fill="currentColor"/></svg></button>
+<button id="preview-control" type="button" class="chrome-tool control-toggle" aria-label="Kontrol merkezi" title="Kontrol merkezi" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="M5 6h14M5 12h14M5 18h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><rect x="8" y="3.5" width="4" height="5" rx="1.3" fill="currentColor"/><rect x="14" y="9.5" width="4" height="5" rx="1.3" fill="currentColor"/><rect x="7" y="15.5" width="4" height="5" rx="1.3" fill="currentColor"/></svg></button>
+</div><div id="preview-feedback" role="status" hidden class="preview-feedback"></div></header>
 <div id="preview-examples" class="preview-samples"><span>Örnek sorgular:</span></div>
 <main id="preview-workspace" class="preview-workspace" aria-label="Bağlam çalışma alanı"></main>
 <script>${js}</script></body></html>`;
