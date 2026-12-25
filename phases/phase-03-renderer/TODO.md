@@ -65,3 +65,13 @@ Ayrıntı: [R06-INTEGRATION.md](R06-INTEGRATION.md).
 - [ ] Ekip dalı aktarımı ve dış sağlayıcıyla canlı kabul.
 
 Ayrıntı: [R07-GRAPH-FIRST.md](R07-GRAPH-FIRST.md).
+
+## R08 — Birleşik adres ve arama çubuğu
+- [x] Sekmelerin altında tek satır gezinme, birleşik adres/arama alanı, grafik geçişi ve kontrol merkezi.
+- [x] URL/sorgu ayrımı, tehlikeli protokol reddi ve sekme kapsamı.
+- [x] Ayrı kontrol merkezi: araştırmaya dönüş, geçmiş, sağlayıcı ayarları ve kalıcı tema tercihi.
+- [x] Grafik başlangıcı ve kaynak açma; web/grafik yüzeyine dönüş, yeni sekme ve tema kalıcılığı native QA.
+- [ ] Kullanıcı tasarım onayı ve R08 feature dalına aktarım.
+- [ ] Dış arama sağlayıcılarıyla canlı kabul testi.
+
+Ayrıntı: [R08-UNIFIED-TOOLBAR.md](R08-UNIFIED-TOOLBAR.md).

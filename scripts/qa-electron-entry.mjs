@@ -181,10 +181,26 @@ async function main() {
     ),
     true,
   );
+  assert.equal(
+    await ui.executeJavaScript(
+      "document.querySelector('#address-form').parentElement === document.querySelector('#control-toggle').parentElement",
+    ),
+    true,
+  );
+  assert.equal(
+    await ui.executeJavaScript("document.querySelector('.cb-control-center').hidden"),
+    true,
+  );
+  // Invalid schemes must not turn into provider queries.
   await ui.executeJavaScript(`(() => {
-    const input = document.querySelector('.cb-search-input');
-    input.value = 'Native graph test'; input.dispatchEvent(new Event('input', {bubbles:true}));
-    document.querySelector('.cb-search-button').click();
+    document.querySelector('#address-input').value='javascript:alert(1)';
+    document.querySelector('#address-form').requestSubmit();
+  })()`);
+  assert(await ui.executeJavaScript("!document.querySelector('#feedback-banner').hidden"));
+  await ui.executeJavaScript(`(() => {
+    const input = document.querySelector('#address-input');
+    input.value = 'Native graph test';
+    document.querySelector('#address-form').requestSubmit();
   })()`);
   await until(
     () => ui.executeJavaScript("Boolean(document.querySelector('.cb-network-canvas'))"),
@@ -213,10 +229,45 @@ async function main() {
   await sleep(150);
   if (screenshotDir)
     await writeFile(path.join(screenshotDir, 'results-dark.png'), (await ui.capturePage()).toPNG());
-  await ui.executeJavaScript("document.querySelector('.cb-theme-toggle').click()");
+  assert(await ui.executeJavaScript("document.querySelector('.cb-search-form').hidden"));
+  assert.equal(
+    await ui.executeJavaScript("document.querySelector('#address-input').value"),
+    'Native graph test',
+  );
+  await ui.executeJavaScript("document.querySelector('#control-toggle').click()");
+  await until(
+    () =>
+      ui.executeJavaScript(
+        "!document.querySelector('.cb-control-center').hidden && document.querySelector('.cb-r04-research').hidden",
+      ),
+    'separate control center',
+  );
+  if (screenshotDir)
+    await writeFile(path.join(screenshotDir, 'control-dark.png'), (await ui.capturePage()).toPNG());
+  await ui.executeJavaScript(
+    "document.querySelector('.cb-theme-choice[data-choice=light]').click()",
+  );
   assert.equal(
     await ui.executeJavaScript('document.documentElement.dataset.contextTheme'),
     'light',
+  );
+  if (screenshotDir)
+    await writeFile(
+      path.join(screenshotDir, 'control-light.png'),
+      (await ui.capturePage()).toPNG(),
+    );
+  await ui.executeJavaScript("document.querySelector('.cb-control-link:nth-child(3)').click()");
+  await until(
+    () => ui.executeJavaScript("document.querySelectorAll('.cb-r04-history-item').length === 1"),
+    'control center history',
+  );
+  await ui.executeJavaScript("document.querySelector('.cb-control-link:first-child').click()");
+  await until(
+    () =>
+      ui.executeJavaScript(
+        "document.querySelector('.cb-control-center').hidden && !document.querySelector('.cb-r04-research').hidden",
+      ),
+    'research from control center',
   );
   await sleep(100);
   if (screenshotDir)
@@ -224,7 +275,26 @@ async function main() {
       path.join(screenshotDir, 'results-light.png'),
       (await ui.capturePage()).toPNG(),
     );
-  await ui.executeJavaScript("document.querySelector('.cb-theme-toggle').click()");
+  await ui.executeJavaScript("document.querySelector('#control-toggle').click()");
+  await until(
+    () => ui.executeJavaScript("!document.querySelector('.cb-control-center').hidden"),
+    'control center again',
+  );
+  await ui.executeJavaScript("document.querySelector('.cb-control-link:nth-child(4)').click()");
+  assert(
+    await ui.executeJavaScript(
+      "document.querySelector('#context-dock').dataset.page === 'settings'",
+    ),
+  );
+  await ui.executeJavaScript("document.querySelector('.cb-control-link:nth-child(2)').click()");
+  await ui.executeJavaScript(
+    "document.querySelector('.cb-theme-choice[data-choice=dark]').click()",
+  );
+  await ui.executeJavaScript("document.querySelector('.cb-control-close').click()");
+  await until(
+    () => ui.executeJavaScript("document.querySelector('.cb-control-center').hidden"),
+    'control center closed',
+  );
   await ui.executeJavaScript(
     "document.querySelector('.cb-graph-switch button:nth-child(2)').click()",
   );
@@ -268,10 +338,35 @@ async function main() {
   assert(ack.ok && ack.data.cancelled);
   const cancelled = await ui.executeJavaScript('window.__slowQa');
   assert(!cancelled.ok && cancelled.error.code === 'CANCELLED');
-  await ui.executeJavaScript("document.querySelector('#context-toggle').click()");
+  await ui.executeJavaScript(`(() => {
+    document.querySelector('#address-input').value=${JSON.stringify(origin + '/second')};
+    document.querySelector('#address-form').requestSubmit();
+  })()`);
   await until(
     () => ui.executeJavaScript("document.querySelector('#context-dock').hidden"),
-    'web mode restored',
+    'URL in omnibox restores web mode',
+  );
+  await until(
+    () => remote.getURL() === origin + '/second' && !remote.isLoading(),
+    'real URL navigation from unified input',
+  );
+  assert.equal(
+    await ui.executeJavaScript("document.querySelector('#address-input').value"),
+    origin + '/second',
+  );
+  // Open the control center from a web tab; closing returns to the same page.
+  await ui.executeJavaScript("document.querySelector('#control-toggle').click()");
+  await until(
+    () =>
+      ui.executeJavaScript(
+        "!document.querySelector('.cb-control-center').hidden && !document.querySelector('#context-dock').hidden",
+      ),
+    'control center from web',
+  );
+  await ui.executeJavaScript("document.querySelector('.cb-control-close').click()");
+  await until(
+    () => ui.executeJavaScript("document.querySelector('#context-dock').hidden"),
+    'control close restores web',
   );
   await sleep(200);
   const chromeHeight = await ui.executeJavaScript(
@@ -309,6 +404,15 @@ async function main() {
   );
   assertPrefs(sourceContents);
   assert.equal(await sourceContents.executeJavaScript('typeof window.contextBrowser'), 'undefined');
+  // Switching to the original research tab restores its graph, not the source page.
+  await ui.executeJavaScript(`document.querySelector('[data-tab-select-id="${tabId}"]').click()`);
+  await until(
+    () =>
+      ui.executeJavaScript(
+        "!document.querySelector('#context-dock').hidden && Boolean(document.querySelector('.cb-network-results .cb-network-source'))",
+      ),
+    'per-tab research surface restored',
+  );
   await ui.executeJavaScript(
     `window.contextBrowser.tabs.close(${JSON.stringify(openedSource.id)})`,
   );
@@ -326,6 +430,42 @@ async function main() {
   );
   const after = await ui.executeJavaScript('window.contextBrowser.tabs.getAll()');
   assert(after.ok && after.data.tabs.length === 1);
+  // New research tabs start on the graph and do not replace the first tab's result.
+  await ui.executeJavaScript("document.querySelector('#new-tab-btn').click()");
+  const newResearch = await until(async () => {
+    const snapshot = await ui.executeJavaScript('window.contextBrowser.tabs.getAll()');
+    return snapshot.ok && snapshot.data.tabs.length === 2 && snapshot.data.activeTabId !== tabId
+      ? snapshot.data.activeTabId
+      : null;
+  }, 'toolbar new research tab');
+  await until(
+    () =>
+      ui.executeJavaScript(
+        "!document.querySelector('#context-dock').hidden && !document.querySelector('.cb-launch-center').closest('[hidden]')",
+      ),
+    'new research tab graph launch',
+  );
+  await ui.executeJavaScript(`window.contextBrowser.tabs.close(${JSON.stringify(newResearch)})`);
+  await until(
+    () =>
+      ui.executeJavaScript(
+        "!document.querySelector('#context-dock').hidden && Boolean(document.querySelector('.cb-network-results .cb-network-source'))",
+      ),
+    'return to original graph from new research tab',
+  );
+  await ui.executeJavaScript("document.querySelector('#control-toggle').click()");
+  await until(
+    () => ui.executeJavaScript("!document.querySelector('.cb-control-center').hidden"),
+    'control center for persistence',
+  );
+  await ui.executeJavaScript("document.querySelector('.cb-control-link:nth-child(2)').click()");
+  await ui.executeJavaScript(
+    "document.querySelector('.cb-theme-choice[data-choice=light]').click()",
+  );
+  assert.equal(
+    await ui.executeJavaScript('document.documentElement.dataset.contextTheme'),
+    'light',
+  );
   console.log(
     'R05_NATIVE_SMOKE_PASS: actual Electron UI, native WebContentsView, IPC, URL rejection, isolation and dock layout',
   );
@@ -356,9 +496,22 @@ async function main() {
     () => reopened.webContents.executeJavaScript("!document.querySelector('#context-dock').hidden"),
     'reopened graph',
   );
-  await reopened.webContents.executeJavaScript(
-    "document.querySelector('.cb-r04-nav-button:nth-child(2)').click()",
+  assert.equal(
+    await reopened.webContents.executeJavaScript('document.documentElement.dataset.contextTheme'),
+    'light',
   );
+  await reopened.webContents.executeJavaScript("document.querySelector('#control-toggle').click()");
+  await until(
+    () =>
+      reopened.webContents.executeJavaScript(
+        "!document.querySelector('.cb-control-center').hidden",
+      ),
+    'reopened control center',
+  );
+  await reopened.webContents.executeJavaScript(
+    "document.querySelector('.cb-control-link:nth-child(3)').click()",
+  );
+
   await until(
     () =>
       reopened.webContents.executeJavaScript(
@@ -369,6 +522,9 @@ async function main() {
   const reopenedClosed = new Promise((resolve) => reopened.once('closed', resolve));
   reopened.close();
   await reopenedClosed;
+  console.log(
+    'R08_NATIVE_UI_PASS: unified omnibox, isolated control center, themes, URL and query routing, graph tab restoration',
+  );
   console.log(
     'R06_NATIVE_INTEGRATION_PASS: real IPC, HTTP provider adapter, TF-IDF, full graph, cancel, derive, persistent SQLite and restored history UI',
   );

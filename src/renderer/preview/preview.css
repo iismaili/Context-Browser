@@ -171,3 +171,57 @@ body {
     padding-inline: 10px;
   }
 }
+
+/* R08 parity with the trusted native toolbar. */
+.preview-chrome {
+  padding: 3px 0 0;
+}
+.preview-top {
+  padding: 0 12px;
+  max-width: none;
+  gap: 10px;
+}
+.preview-app-name {
+  color: var(--preview-ink);
+}
+.preview-chrome .nav-row {
+  background: var(--preview-chrome);
+}
+.preview-chrome .nav-row .icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.preview-samples {
+  justify-content: center;
+  margin: 14px 0 0;
+  padding: 0;
+}
+.preview-workspace.cb-workspace {
+  padding-top: 12px;
+}
+.preview-feedback {
+  padding: 8px 12px;
+  color: var(--preview-muted);
+  border-top: 1px solid var(--preview-border);
+}
+.preview-feedback[hidden] {
+  display: none;
+}
+body:has(.preview-workspace[data-page]:not([data-page='research'])) .preview-samples {
+  display: none;
+}
+@media (max-width: 600px) {
+  .preview-top {
+    flex-wrap: nowrap;
+    gap: 5px;
+    padding-inline: 6px;
+  }
+  .preview-app-name {
+    width: auto;
+    font-size: 11px;
+    padding: 3px;
+  }
+  .preview-tab {
+    flex-basis: 118px;
+  }
+}

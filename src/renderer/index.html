@@ -105,28 +105,73 @@
         </div>
 
         <form id="address-form" class="address-form" novalidate>
-          <label class="visually-hidden" for="address-input">Web adresi (URL)</label>
+          <label class="visually-hidden" for="address-input">Web adresi veya arama sorgusu</label>
           <input
             id="address-input"
             class="address-input"
             type="text"
-            inputmode="url"
+            inputmode="search"
             autocomplete="off"
             spellcheck="false"
-            placeholder="https://example.com"
+            placeholder="Adres veya konu ara"
             aria-describedby="feedback-banner"
           />
-          <button id="go-btn" class="go-btn" type="submit" aria-label="Adrese git" title="Git">
-            Git
+          <button
+            id="go-btn"
+            class="go-btn"
+            type="submit"
+            aria-label="Adrese git veya ara"
+            title="Git / Ara"
+          >
+            <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16">
+              <path
+                d="M4 10h11m-5-5 5 5-5 5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
           </button>
         </form>
         <button
           id="context-toggle"
+          class="chrome-tool graph-toggle"
+          aria-label="Grafik ve web görünümünü değiştir"
+          title="Grafik / Web"
           type="button"
           aria-expanded="false"
           aria-controls="context-dock"
         >
-          Bağlam ara
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19">
+            <path d="M7 6l10 6-10 6M7 6v12" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <circle cx="7" cy="6" r="2.6" fill="currentColor" />
+            <circle cx="7" cy="18" r="2.6" fill="currentColor" />
+            <circle cx="17" cy="12" r="2.6" fill="currentColor" />
+          </svg>
+        </button>
+        <button
+          id="control-toggle"
+          class="chrome-tool control-toggle"
+          type="button"
+          aria-label="Kontrol merkezini aç"
+          title="Kontrol merkezi"
+          aria-expanded="false"
+          aria-controls="context-dock"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20">
+            <path
+              d="M5 6h14M5 12h14M5 18h14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+            />
+            <rect x="8" y="3.5" width="4" height="5" rx="1.3" fill="currentColor" />
+            <rect x="14" y="9.5" width="4" height="5" rx="1.3" fill="currentColor" />
+            <rect x="7" y="15.5" width="4" height="5" rx="1.3" fill="currentColor" />
+          </svg>
         </button>
       </div>
       <section id="context-dock" aria-label="Bağlam arama paneli" hidden></section>
