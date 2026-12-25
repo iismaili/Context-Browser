@@ -5,20 +5,20 @@
 - [x] İstekleri ortak doğrulayıcılarla kontrol eden dar bridge adaptörü oluştur.
 - [x] Başarı, hata, boş sonuç, iptal, sekme yaşam döngüsü ve eski yanıt kontrolünü kapsayan oturum yönetimi oluştur.
 - [x] Deterministik motor ile renderer sözleşme testlerini yaz.
-- [ ] Gerçek preload/IPC üzerinden uçtan uca arama — **BLOCKED**: main/preload entegrasyonu ve ekip IPC sözleşmesinin kesinleşmesi bekleniyor.
+- [x] Gerçek preload/IPC üzerinden uçtan uca arama — **R06**: yerel entegrasyon ve native QA tamamlandı; ekip incelemesi bekliyor.
 
 ## R02 — Arama kullanıcı arayüzü
 - [x] Mevcut tarayıcı kontrollerini koruyarak kompakt arama modu, yükleme, iptal, boş sonuç ve hata/tekrar deneme durumlarını geliştir.
 - [x] Arama oturumlarını mevcut sekme açma/kapatma/aktivasyon yaşam döngüsüne bağla.
 - [x] Ortak tam ekran sonuç bileşenleri, grafik odaklı bağlam görünümü, kaynak listesi, duyarlı açık/koyu tema ve offline önizleme hazırla.
 - [x] Birim testleri, Chromium arayüz önizlemesi ve kompakt panelin bridge durumlarını doğrula.
-- [ ] Tam ekran sonuç yüzeyini native WebContentsView yerleşimi ve gerçek IPC ile bütünleştir — **BLOCKED**: main/preload ekibiyle sözleşme ve yerleşim doğrulaması bekleniyor.
+- [x] Tam ekran sonuç yüzeyini native WebContentsView yerleşimi ve gerçek IPC ile bütünleştir — **R06**: native tam ekran yerleşim yerel olarak doğrulandı.
 
 ## R03 — Bağlam haritası ve kaynaklar
 - [x] Düğüm ve kaynak metin filtreleri; seçilebilir düğümler, gerçek ortak kaynak bağlantıları ve erişilebilir klavye kontrolleri.
 - [x] Güvenli kaynak açma adaptörü ve düğümden türetilmiş arama; sekmeye özel geri dönüş ve sınırlandırılmış keşif geçmişi.
 - [x] Offline interaktif harita, iki seviyeli örnek keşif, birim testleri ve Chromium doğrulaması.
-- [ ] Tam görsel haritayı ve gerçek alt arama çağrılarını native Electron yüzeyine bağla — **BLOCKED**: R02 için de geçerli main/preload ve yerleşim bağımlılığı.
+- [x] Tam görsel haritayı ve gerçek alt arama çağrılarını native Electron yüzeyine bağla — **R06**: alt arama ve native harita doğrulandı.
 
 ## R02/R03 — Graph Studio tasarım revizyonu
 
@@ -27,16 +27,16 @@
 - [x] Yakınlaştırma, uzaklaştırma, kaydırma, düğüm sürükleme, ortalama ve düzen sıfırlama ekle.
 - [x] Özgün koyu/açık renk paleti, kaynak ayrıntı paneli ve mobil bağlam seçicisi.
 - [x] Model testleri, TypeScript, lint, format ve derleme kontrolleri.
-- [ ] Tam ekran grafiğin gerçek Electron/IPC entegrasyonu — **BLOCKED**: mevcut ekip bağımlılığı devam ediyor.
+- [x] Tam ekran grafiğin gerçek Electron/IPC entegrasyonu — **R06**: native QA geçti.
 
 ## R04 — Geçmiş ve ayarlar
 - [x] `history.crossLinks` üzerinden doğrulanmış imleçli sayfalama; önceki/sonraki sayfa, boş/hata/bekleme durumları, döngü ve geç yanıt kontrolü.
 - [x] Oturum içi sınırlı araştırma geçmişi, harita ve bilinen hedef kavramı yeni arama çağrısı olmadan açma.
 - [x] `settings.testConnection` üzerinden altı sağlayıcının yapılandırma, bağlantı, gecikme, yedek mod ve yanıtla gelen kota durumları.
 - [x] Cache paneli; deterministik motor ölçümlerinin açıkça etiketlenmiş offline önizlemesi ve üretimde eksik bağlantı durumu.
-- [ ] Canlı çapraz bağlantı/sağlayıcı testleri — **BLOCKED**: gerçek main/preload IPC bağları bekleniyor.
-- [ ] Canlı cache istatistikleri, cache temizleme ve bağımsız kota sorgulama — **BLOCKED**: bu işlemlerin preload/IPC sözleşmesi kesinleşmedi.
-- [ ] Kalıcı SQLite geçmişi, kayıtlı haritaları kimlikle getirme ve sağlayıcı yapılandırma değişiklikleri — **BLOCKED**: ilgili ekip altyapısı ve yetkilendirilmiş sözleşme.
+- [ ] Canlı çapraz bağlantı/sağlayıcı testleri — **R06**: gerçek IPC ve yerel HTTP fixture ile doğrulandı; canlı dış sağlayıcı bekliyor.
+- [ ] Canlı cache istatistikleri, cache temizleme ve bağımsız kota sorgulama — **R06**: cache stats/clear bağlandı; bağımsız kalıcı kota sorgusu bekliyor.
+- [ ] Kalıcı SQLite geçmişi, kayıtlı haritaları kimlikle getirme ve sağlayıcı yapılandırma değişiklikleri — **R06**: SQLite liste/map çözümü doğrulandı; canlı sağlayıcı yapılandırması ve ekip sözleşme incelemesi bekliyor.
 
 ## R05 — Teslim
 - [x] Renderer yanıt projeksiyonu, istek kapsamı, süre sınırı, geç yanıt ve URL/girdi güvenliği; regresyon testleri.
@@ -44,5 +44,34 @@
 - [x] Kilitli bağımlılık taraması, üretim boyut bütçeleri, CSP ve demo/sourcemap izolasyonu.
 - [x] Gerçek Electron native kabuk testi: preload/IPC, sekmeler, navigasyon, sandbox ve kapanış; kapanışta native view yaşam döngüsü ve geç layout IPC düzeltmesi.
 - [x] TypeScript, Vitest, ESLint, Prettier, üretim build ve offline önizleme doğrulaması; ekip devir notu.
-- [ ] Gerçek motor araması, çapraz bağlantı/ayarlar ve SQLite ile tam Electron uçtan uca test — **BLOCKED**: ilgili IPC/yerleşim/SQLite sözleşmeleri bekleniyor.
-- [ ] Feature dalını GitHub'a aktarma ve ekip PR incelemesi — **BLOCKED**: uzak dal bağlantısı ve açık aktarım onayı gerekir; main'e kendiliğinden merge yok.
+- [ ] Gerçek motor araması, çapraz bağlantı/ayarlar ve SQLite ile tam Electron uçtan uca test — **R06**: gerçek Electron yerel HTTP fixture ve SQLite QA geçti; dış servis testi bekliyor.
+- [x] R05 GitHub feature dalı fb809f3 ve PR #3 merge (ef18a81) doğrulandı.
+
+## R06 — Native entegrasyon
+- [x] Main/preload arama, türetme, iptal, history ve test bağlantısı; yetkili sender/argüman doğrulamaları.
+- [x] Native tam ekran Graph Studio ve web moduna dönüş.
+- [x] SQLite son 40 harita, geçmiş geri yükleme ve bellek cache ölçüm/temizleme.
+- [x] Yerel HTTP sağlayıcı fixture, gerçek Electron ve SQLite, negatif güvenlik testleri.
+- [ ] Ekip IPC/SQLite incelemesi ve R06 feature dalına aktarım (açık push onayı).
+- [ ] Dış sağlayıcı yapılandırması ve canlı test; dağıtım platformu QA.
+
+Ayrıntı: [R06-INTEGRATION.md](R06-INTEGRATION.md).
+
+## R07 — Graph-first arama
+- [x] Açılış ekranı merkez arama formu ve grafik yüzeyi.
+- [x] Kaynakların birincil sonuç grafiği; başlık, alan adı ve tek tıklamayla güvenli kaynak açma.
+- [x] Koyu/açık tema, filtre, ikinci bağlam grafiği, yakınlaştırma ve kaydırma.
+- [x] 0–20 kaynak geometrisi, native 20 kaynak ve tema smoke testleri.
+- [ ] Ekip dalı aktarımı ve dış sağlayıcıyla canlı kabul.
+
+Ayrıntı: [R07-GRAPH-FIRST.md](R07-GRAPH-FIRST.md).
+
+## R08 — Birleşik adres ve arama çubuğu
+- [x] Sekmelerin altında tek satır gezinme, birleşik adres/arama alanı, grafik geçişi ve kontrol merkezi.
+- [x] URL/sorgu ayrımı, tehlikeli protokol reddi ve sekme kapsamı.
+- [x] Ayrı kontrol merkezi: araştırmaya dönüş, geçmiş, sağlayıcı ayarları ve kalıcı tema tercihi.
+- [x] Grafik başlangıcı ve kaynak açma; web/grafik yüzeyine dönüş, yeni sekme ve tema kalıcılığı native QA.
+- [ ] Kullanıcı tasarım onayı ve R08 feature dalına aktarım.
+- [ ] Dış arama sağlayıcılarıyla canlı kabul testi.
+
+Ayrıntı: [R08-UNIFIED-TOOLBAR.md](R08-UNIFIED-TOOLBAR.md).

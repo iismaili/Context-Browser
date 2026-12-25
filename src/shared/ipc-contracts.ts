@@ -1,3 +1,5 @@
+import type { ContextIntegrationApi } from './context-ipc';
+
 export const IPC_INVOKE_CHANNELS = {
   TABS_CREATE: 'tabs:create',
   TABS_CLOSE: 'tabs:close',
@@ -9,6 +11,7 @@ export const IPC_INVOKE_CHANNELS = {
   TABS_GO_FORWARD: 'tabs:goForward',
   TABS_RELOAD: 'tabs:reload',
   LAYOUT_SET_CHROME_HEIGHT: 'layout:setChromeHeight',
+  LAYOUT_SET_CONTEXT_MODE: 'layout:setContextMode',
 } as const;
 
 export const IPC_EVENT_CHANNELS = {
@@ -93,10 +96,11 @@ export interface BrowserTabsApi {
 }
 
 export interface BrowserLayoutApi {
+  setContextMode?(enabled: boolean): Promise<IpcResult<{ enabled: boolean }>>;
   setChromeHeight(height: number): Promise<IpcResult<{ height: number }>>;
 }
 
-export interface ContextBrowserApi {
+export interface ContextBrowserApi extends Partial<ContextIntegrationApi> {
   tabs: BrowserTabsApi;
   layout: BrowserLayoutApi;
 }

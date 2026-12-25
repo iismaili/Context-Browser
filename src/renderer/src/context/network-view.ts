@@ -1,6 +1,11 @@
 import type { ContextMap } from '../../../shared/context-contracts';
 import {
   buildNetwork,
+  buildResultNetwork,
+  RESULT_NODE_WIDTH,
+  RESULT_NETWORK_WIDTH,
+  RESULT_NETWORK_HEIGHT,
+  RESULT_NODE_HEIGHT,
   clampPosition,
   clampViewport,
   contextKey,
@@ -34,26 +39,26 @@ function htmlButton(text: string, label: string): HTMLButtonElement {
   node.title = label;
   return node;
 }
-function linesOf(label: string): string[] {
+function linesOf(label: string, width = 25): string[] {
   const words = label.split(/\s+/);
   const lines: string[] = [];
   let line = '';
   for (let i = 0; i < words.length; i++) {
     const word = words[i] ?? '';
     const next = line ? `${line} ${word}` : word;
-    if (next.length <= 25) {
+    if (next.length <= width) {
       line = next;
       continue;
     }
     if (!line) {
-      lines.push(word.slice(0, 23) + '…');
+      lines.push(word.slice(0, width - 2) + '…');
       line = '';
     } else {
       lines.push(line);
-      line = word.length > 25 ? word.slice(0, 23) + '…' : word;
+      line = word.length > width ? word.slice(0, width - 2) + '…' : word;
     }
     if (lines.length >= 2) {
-      if (i < words.length - 1 || line) lines[1] = (lines[1]?.slice(0, 23) ?? '') + '…';
+      if (i < words.length - 1 || line) lines[1] = (lines[1]?.slice(0, width - 2) ?? '') + '…';
       return lines;
     }
   }
@@ -67,6 +72,7 @@ interface NetworkSelection {
   selectedSourceId: string | null;
 }
 interface NetworkOptions {
+  resultsOnly?: boolean;
   selectContext(id: string | null): void;
   selectSource(id: string): void;
 }
@@ -79,15 +85,19 @@ export interface MountedNetwork {
 
 /** Bounded SVG network and native DOM controls; no external library, timers or generated HTML. */
 export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedNetwork {
-  const model = buildNetwork(map);
+  const direct = actions.resultsOnly === true;
+  const model = direct ? buildResultNetwork(map) : buildNetwork(map);
+  const width = direct ? RESULT_NETWORK_WIDTH : NETWORK_WIDTH;
+  const height = direct ? RESULT_NETWORK_HEIGHT : NETWORK_HEIGHT;
   const positions = new Map(model.vertices.map((v) => [v.key, { ...v }]));
   const container = document.createElement('div');
   container.className = 'cb-network';
+  if (direct) container.classList.add('cb-network-results');
   const canvas = svg('svg', {
     class: 'cb-network-canvas',
-    viewBox: `0 0 ${NETWORK_WIDTH} ${NETWORK_HEIGHT}`,
+    viewBox: `0 0 ${width} ${height}`,
     role: 'group',
-    'aria-label': 'Etkileşimli bağlam haritası',
+    'aria-label': direct ? 'Etkileşimli arama sonuçları grafiği' : 'Etkileşimli bağlam haritası',
   });
   const edgeLayer = svg('g', { class: 'cb-network-edges', 'aria-hidden': 'true' });
   const vertexLayer = svg('g', { class: 'cb-network-vertices' });
@@ -145,7 +155,7 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
   function showViewport() {
     canvas.setAttribute(
       'viewBox',
-      `${viewport.x} ${viewport.y} ${NETWORK_WIDTH / viewport.zoom} ${NETWORK_HEIGHT / viewport.zoom}`,
+      `${viewport.x} ${viewport.y} ${width / viewport.zoom} ${height / viewport.zoom}`,
     );
     scale.textContent = `${Math.round(viewport.zoom * 100)}%`;
     zoomIn.disabled = viewport.zoom >= MAX_NETWORK_ZOOM;
@@ -153,17 +163,23 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
   }
   function pointAt(clientX: number, clientY: number) {
     const screen = canvas.getScreenCTM();
-    if (!screen) return { x: NETWORK_WIDTH / 2, y: NETWORK_HEIGHT / 2 };
+    if (!screen) return { x: width / 2, y: height / 2 };
     const point = new DOMPoint(clientX, clientY).matrixTransform(screen.inverse());
     return Number.isFinite(point.x) && Number.isFinite(point.y)
       ? { x: point.x, y: point.y }
-      : { x: NETWORK_WIDTH / 2, y: NETWORK_HEIGHT / 2 };
+      : { x: width / 2, y: height / 2 };
   }
   function basicZoom(factor: number) {
-    viewport = zoomNetwork(viewport, viewport.zoom * factor, {
-      x: viewport.x + NETWORK_WIDTH / (2 * viewport.zoom),
-      y: viewport.y + NETWORK_HEIGHT / (2 * viewport.zoom),
-    });
+    viewport = zoomNetwork(
+      viewport,
+      viewport.zoom * factor,
+      {
+        x: viewport.x + width / (2 * viewport.zoom),
+        y: viewport.y + height / (2 * viewport.zoom),
+      },
+      width,
+      height,
+    );
     showViewport();
   }
   zoomIn.addEventListener('click', () => basicZoom(1.2));
@@ -183,7 +199,13 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
     (event) => {
       event.preventDefault();
       const anchor = pointAt(event.clientX, event.clientY);
-      viewport = zoomNetwork(viewport, viewport.zoom * Math.exp(-event.deltaY * 0.0015), anchor);
+      viewport = zoomNetwork(
+        viewport,
+        viewport.zoom * Math.exp(-event.deltaY * 0.0015),
+        anchor,
+        width,
+        height,
+      );
       showViewport();
     },
     { passive: false },
@@ -192,6 +214,7 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
   function enabled(vertex: NetworkVertex): boolean {
     if (vertex.kind === 'query') return true;
     if (!vertex.id) return false;
+    if (direct && vertex.kind === 'source') return selection.sourceIds.has(vertex.id);
     return vertex.kind === 'context'
       ? selection.nodeIds.has(vertex.id)
       : selection.sourceIds.has(vertex.id) &&
@@ -207,42 +230,103 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
     const group = svg('g', {
       class: 'cb-network-vertex cb-network-' + vertex.kind,
       'data-key': vertex.key,
-      role: 'button',
+      role: vertex.kind === 'source' ? 'link' : 'button',
       tabindex: 0,
       'aria-label':
         vertex.kind === 'query'
-          ? 'Tüm bağlamlar ve kaynaklar'
+          ? direct
+            ? 'Arama sorgusu: ' + vertex.label
+            : 'Tüm bağlamlar ve kaynaklar'
           : vertex.kind === 'source'
-            ? `Kaynak: ${vertex.label}`
+            ? `Kaynak: ${vertex.label} — yeni sekmede aç`
             : `${vertex.label} — ${map.nodes.find((n) => n.id === vertex.id)?.resultIds.length ?? 0} kaynak`,
     });
     const title = svg('title');
     title.textContent = vertex.label;
     group.append(title);
-    // A transparent hit area improves pointer selection without increasing the visual dot radius.
-    group.append(svg('circle', { class: 'cb-network-hit', r: Math.max(vertex.radius + 8, 16) }));
-    group.append(svg('circle', { class: 'cb-network-ring', r: vertex.radius + 5 }));
-    group.append(svg('circle', { class: 'cb-network-dot', r: vertex.radius }));
-    if (vertex.kind !== 'source') {
-      const text = svg('text', {
-        class: 'cb-network-label',
-        'text-anchor': 'middle',
-        y: vertex.radius + 20,
-      });
-      for (const [index, line] of linesOf(vertex.label).entries()) {
-        const tspan = svg('tspan', { x: 0, dy: index === 0 ? 0 : 16 });
-        tspan.textContent = line;
-        text.append(tspan);
-      }
-      group.append(text);
+    if (direct) {
       if (vertex.kind === 'query') {
-        const marker = svg('text', {
-          class: 'cb-network-root-mark',
+        group.append(
+          svg('rect', {
+            class: 'cb-result-rootplate',
+            x: -110,
+            y: -42,
+            width: 220,
+            height: 84,
+            rx: 28,
+          }),
+        );
+        const eyebrow = svg('text', {
+          class: 'cb-result-root-caption',
           'text-anchor': 'middle',
-          y: 7,
+          y: -18,
         });
-        marker.textContent = '◎';
-        group.append(marker);
+        eyebrow.textContent = 'Arama sorgusu';
+        group.append(eyebrow);
+        const text = svg('text', { class: 'cb-result-root-title', 'text-anchor': 'middle', y: 5 });
+        for (const [index, line] of linesOf(vertex.label, 19).entries()) {
+          const tspan = svg('tspan', { x: 0, dy: index === 0 ? 0 : 21 });
+          tspan.textContent = line;
+          text.append(tspan);
+        }
+        group.append(text);
+      } else {
+        group.append(
+          svg('rect', {
+            class: 'cb-result-nodeplate',
+            x: -RESULT_NODE_WIDTH / 2,
+            y: -RESULT_NODE_HEIGHT / 2,
+            width: RESULT_NODE_WIDTH,
+            height: RESULT_NODE_HEIGHT,
+            rx: 12,
+          }),
+        );
+        group.append(svg('circle', { class: 'cb-result-node-dot', cx: -81, cy: -7, r: 4 }));
+        const text = svg('text', { class: 'cb-result-node-title', x: -69, y: -10 });
+        for (const [index, line] of linesOf(vertex.label, 21).entries()) {
+          const tspan = svg('tspan', { x: -69, dy: index === 0 ? 0 : 15 });
+          tspan.textContent = line;
+          text.append(tspan);
+        }
+        const source = map.results.find((item) => item.id === vertex.id);
+        const domain = svg('text', { class: 'cb-result-node-domain', x: -69, y: 19 });
+        const hostname = source ? new URL(source.url).hostname : '';
+        domain.textContent = hostname.length > 24 ? hostname.slice(0, 23) + '…' : hostname;
+        const arrow = svg('text', {
+          class: 'cb-result-node-arrow',
+          x: 81,
+          y: 19,
+          'text-anchor': 'middle',
+        });
+        arrow.textContent = '↗';
+        group.append(text, domain, arrow);
+      }
+    } else {
+      // A transparent hit area improves pointer selection without increasing the visual dot radius.
+      group.append(svg('circle', { class: 'cb-network-hit', r: Math.max(vertex.radius + 8, 16) }));
+      group.append(svg('circle', { class: 'cb-network-ring', r: vertex.radius + 5 }));
+      group.append(svg('circle', { class: 'cb-network-dot', r: vertex.radius }));
+      if (vertex.kind !== 'source') {
+        const text = svg('text', {
+          class: 'cb-network-label',
+          'text-anchor': 'middle',
+          y: vertex.radius + 20,
+        });
+        for (const [index, line] of linesOf(vertex.label).entries()) {
+          const tspan = svg('tspan', { x: 0, dy: index === 0 ? 0 : 16 });
+          tspan.textContent = line;
+          text.append(tspan);
+        }
+        group.append(text);
+        if (vertex.kind === 'query') {
+          const marker = svg('text', {
+            class: 'cb-network-root-mark',
+            'text-anchor': 'middle',
+            y: 7,
+          });
+          marker.textContent = '◎';
+          group.append(marker);
+        }
       }
     }
     group.addEventListener('click', () => {
@@ -353,6 +437,8 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
         const next = clampPosition(
           active.initial.x + dx * active.units,
           active.initial.y + dy * active.units,
+          width,
+          height,
         );
         if (vertex.x !== next.x || vertex.y !== next.y) {
           Object.assign(vertex, next);
@@ -360,11 +446,15 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
         }
       }
     } else {
-      viewport = clampViewport({
-        ...viewport,
-        x: active.initial.x - dx * active.units,
-        y: active.initial.y - dy * active.units,
-      });
+      viewport = clampViewport(
+        {
+          ...viewport,
+          x: active.initial.x - dx * active.units,
+          y: active.initial.y - dy * active.units,
+        },
+        width,
+        height,
+      );
       showViewport();
     }
   });
@@ -404,7 +494,7 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
         group.dataset['dimmed'] = String(
           vertex.kind === 'context' && Boolean(next.selectedNodeId) && !active,
         );
-        group.setAttribute('aria-pressed', String(active));
+        if (vertex.kind !== 'source') group.setAttribute('aria-pressed', String(active));
         if (!visible && document.activeElement === group) vertices.get(ROOT_KEY)?.focus();
         group.setAttribute('aria-hidden', String(!visible));
         group.setAttribute('aria-disabled', String(!visible));

@@ -92,21 +92,30 @@ export function buildNetwork(map: ContextMap): NetworkModel {
   return { vertices, edges };
 }
 
-export function clampPosition(x: number, y: number): { x: number; y: number } {
+export function clampPosition(
+  x: number,
+  y: number,
+  width = NETWORK_WIDTH,
+  height = NETWORK_HEIGHT,
+): { x: number; y: number } {
   return {
-    x: rounded(clamp(x, 42, NETWORK_WIDTH - 42)),
-    y: rounded(clamp(y, 42, NETWORK_HEIGHT - 42)),
+    x: rounded(clamp(x, 42, width - 42)),
+    y: rounded(clamp(y, 42, height - 42)),
   };
 }
-export function clampViewport(view: NetworkViewport): NetworkViewport {
+export function clampViewport(
+  view: NetworkViewport,
+  width = NETWORK_WIDTH,
+  height = NETWORK_HEIGHT,
+): NetworkViewport {
   const zoom = Number.isFinite(view.zoom)
     ? clamp(view.zoom, MIN_NETWORK_ZOOM, MAX_NETWORK_ZOOM)
     : HOME_VIEW.zoom;
-  const w = NETWORK_WIDTH / zoom;
-  const h = NETWORK_HEIGHT / zoom;
+  const w = width / zoom;
+  const h = height / zoom;
   return {
-    x: rounded(clamp(view.x, -NETWORK_WIDTH * 0.45, NETWORK_WIDTH * 1.45 - w)),
-    y: rounded(clamp(view.y, -NETWORK_HEIGHT * 0.45, NETWORK_HEIGHT * 1.45 - h)),
+    x: rounded(clamp(view.x, -width * 0.45, width * 1.45 - w)),
+    y: rounded(clamp(view.y, -height * 0.45, height * 1.45 - h)),
     zoom,
   };
 }
@@ -114,15 +123,62 @@ export function zoomNetwork(
   view: NetworkViewport,
   zoom: number,
   anchor: { x: number; y: number },
+  width = NETWORK_WIDTH,
+  height = NETWORK_HEIGHT,
 ): NetworkViewport {
   const next = Number.isNaN(zoom)
-    ? clampViewport(view).zoom
+    ? clampViewport(view, width, height).zoom
     : clamp(zoom, MIN_NETWORK_ZOOM, MAX_NETWORK_ZOOM);
-  const current = clampViewport(view);
+  const current = clampViewport(view, width, height);
   const ratio = current.zoom / next;
-  return clampViewport({
-    zoom: next,
-    x: anchor.x - (anchor.x - current.x) * ratio,
-    y: anchor.y - (anchor.y - current.y) * ratio,
-  });
+  return clampViewport(
+    {
+      zoom: next,
+      x: anchor.x - (anchor.x - current.x) * ratio,
+      y: anchor.y - (anchor.y - current.y) * ratio,
+    },
+    width,
+    height,
+  );
+}
+
+export const RESULT_NETWORK_WIDTH = 1200;
+export const RESULT_NETWORK_HEIGHT = 540;
+export const RESULT_NODE_WIDTH = 194;
+export const RESULT_NODE_HEIGHT = 64;
+
+/**
+ * The primary search graph connects the query directly to every returned source.
+ * Twenty perimeter slots leave a clear central query and non-overlapping labels.
+ * Fewer sources sample the same clockwise perimeter, preserving provider order.
+ */
+export function buildResultNetwork(map: ContextMap): NetworkModel {
+  const vertices: NetworkVertex[] = [
+    {
+      key: ROOT_KEY,
+      id: null,
+      kind: 'query',
+      label: map.query,
+      x: RESULT_NETWORK_WIDTH / 2,
+      y: RESULT_NETWORK_HEIGHT / 2,
+      radius: 45,
+    },
+  ];
+  const edges: NetworkEdge[] = [];
+  const columns = [105, 353, 600, 847, 1095];
+  const rows = [116, 193, 270, 347, 424];
+  const slots = [
+    ...columns.map((x) => ({ x, y: 39 })),
+    ...rows.map((y) => ({ x: 1095, y })),
+    ...[...columns].reverse().map((x) => ({ x, y: 501 })),
+    ...[...rows].reverse().map((y) => ({ x: 105, y })),
+  ];
+  const sources = map.results.slice(0, 20);
+  for (const [index, source] of sources.entries()) {
+    const point = slots[(2 + Math.floor((index * slots.length) / sources.length)) % slots.length]!;
+    const key = sourceKey(source.id);
+    vertices.push({ key, id: source.id, kind: 'source', label: source.title, ...point, radius: 8 });
+    edges.push({ from: ROOT_KEY, to: key, kind: 'source' });
+  }
+  return { vertices, edges };
 }

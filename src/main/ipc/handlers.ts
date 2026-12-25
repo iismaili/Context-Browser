@@ -36,7 +36,7 @@ export function isAuthorizedSender(
   }
 
   const frame = event.senderFrame;
-  if (!frame || typeof frame.url !== 'string') {
+  if (!frame || frame.parent || typeof frame.url !== 'string') {
     return false;
   }
 
@@ -178,6 +178,11 @@ export function registerIpcHandlers(
       return invalidArgError(validated.message);
     }
     return tabManager.setChromeHeight(validated.value.height);
+  });
+
+  register(IPC_INVOKE_CHANNELS.LAYOUT_SET_CONTEXT_MODE, (payload) => {
+    if (typeof payload !== 'boolean') return invalidArgError('Geçersiz çalışma alanı modu.');
+    return tabManager.setContextMode(payload);
   });
 
   return () => {

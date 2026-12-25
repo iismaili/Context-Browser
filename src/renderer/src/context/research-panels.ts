@@ -58,10 +58,27 @@ export function mountHistoryPanel(opts: HistoryOptions) {
   root.setAttribute('aria-label', 'Araştırma geçmişi');
   const heading = el('div', 'cb-r04-heading');
   const intro = el('div');
-  intro.append(
-    el('h2', '', 'Araştırma geçmişi'),
-    el('p', '', 'Bu oturumda açılan haritalar · kalıcı kayıt bağlantısı bekleniyor.'),
+  const historyStatus = el(
+    'p',
+    '',
+    opts.client.listHistory ? 'Kalıcı geçmiş yükleniyor…' : 'Bu oturumda açılan haritalar.',
   );
+  historyStatus.setAttribute('role', 'status');
+  intro.append(el('h2', '', 'Araştırma geçmişi'), historyStatus);
+  let disposed = false;
+  let loadingHistory = false;
+  async function loadHistory() {
+    if (loadingHistory || !opts.client.listHistory) return;
+    loadingHistory = true;
+    const result = await opts.controller.loadHistory();
+    loadingHistory = false;
+    if (disposed) return;
+    historyStatus.textContent =
+      result === 'loaded'
+        ? 'Yerel SQLite · son 40 araştırma'
+        : 'Kalıcı kayıt kullanılamıyor; oturum geçmişi gösteriliyor.';
+    sync();
+  }
   const refreshHistory = button('Geçmişi yenile');
   heading.append(intro, refreshHistory);
   const grid = el('div', 'cb-r04-history-grid');
@@ -221,6 +238,7 @@ export function mountHistoryPanel(opts: HistoryOptions) {
     renderLinks(pager.getState());
   }
   refreshHistory.addEventListener('click', () => {
+    void loadHistory();
     sync();
     if (opts.crossLinksAvailable && pager.getState().status !== 'loading') void pager.refresh();
   });
@@ -235,11 +253,15 @@ export function mountHistoryPanel(opts: HistoryOptions) {
     element: root,
     update: sync,
     show() {
+      void loadHistory();
       sync();
       if (selectedId && opts.crossLinksAvailable && pager.getState().status !== 'loading')
         void pager.refresh();
     },
-    destroy: () => pager.dispose(),
+    destroy: () => {
+      disposed = true;
+      pager.dispose();
+    },
   };
 }
 
@@ -307,7 +329,7 @@ export function mountSettingsPanel(opts: SettingsOptions) {
   provider.append(controls, note, status, providerDetails);
 
   const quotaPanel = el('section', 'cb-r04-panel');
-  quotaPanel.append(el('h3', '', 'Günlük arama kotası'));
+  quotaPanel.append(el('h3', '', 'Oturum içi günlük arama kotası'));
   const quotaContent = el('div', 'cb-r04-quota');
   quotaPanel.append(quotaContent);
   const cachePanel = el('section', 'cb-r04-panel');
@@ -316,34 +338,64 @@ export function mountSettingsPanel(opts: SettingsOptions) {
     opts.preview && opts.previewCache && isValidCacheSnapshot(opts.previewCache)
       ? opts.previewCache
       : null;
-  if (cache) {
-    cachePanel.append(
-      el('p', 'cb-r04-muted', 'Örnek motorun derleme anındaki ölçümü · canlı sayaç değildir.'),
+  const cacheContent = el('div');
+  const cacheNote = el('p', 'cb-r04-muted');
+  cacheNote.setAttribute('role', 'status');
+  let cachePending = false;
+  let cacheDisposed = false;
+  const refreshCache = button('Sayaçları yenile');
+  const clearCache = button('Bellek önbelleğini temizle');
+  function renderCache(current: CacheStatsSnapshot | null) {
+    cacheContent.replaceChildren();
+    if (!current) {
+      cacheNote.textContent = 'Canlı önbellek istatistikleri kullanılamıyor.';
+      return;
+    }
+    cacheNote.textContent = opts.preview
+      ? 'Örnek motorun derleme anındaki ölçümü · canlı sayaç değildir.'
+      : 'Oturum içi önbellek · kalıcı araştırma geçmişi ayrı tutulur.';
+    cacheContent.append(
       metrics([
-        { label: 'Kayıtlar', value: `${number(cache.entries)} / ${number(cache.maxEntries)}` },
+        { label: 'Kayıtlar', value: `${number(current.entries)} / ${number(current.maxEntries)}` },
         {
           label: 'İsabet oranı',
           value: new Intl.NumberFormat('tr-TR', {
             style: 'percent',
             maximumFractionDigits: 1,
-          }).format(cache.hitRate),
+          }).format(current.hitRate),
         },
-        { label: 'İsabet / kaçırma', value: `${number(cache.hits)} / ${number(cache.misses)}` },
-        { label: 'Geçerlilik süresi', value: `${number(cache.ttlMs / 3_600_000)} saat` },
+        { label: 'İsabet / kaçırma', value: `${number(current.hits)} / ${number(current.misses)}` },
+        { label: 'Geçerlilik süresi', value: `${number(current.ttlMs / 3_600_000)} saat` },
       ]),
     );
-  } else {
-    cachePanel.append(
-      el('p', 'cb-r04-status', 'Canlı önbellek istatistikleri bağlantısı henüz hazır değil.'),
-    );
   }
-  cachePanel.append(
-    el(
-      'p',
-      'cb-r04-muted',
-      'Önbellek temizleme ve canlı sayaçlar için yetkilendirilmiş IPC sözleşmesi bekleniyor.',
-    ),
-  );
+  async function updateCache(clear = false) {
+    const method = clear ? opts.client.clearCache : opts.client.cacheStats;
+    if (!method || cachePending || cacheDisposed) return;
+    cachePending = true;
+    refreshCache.disabled = clearCache.disabled = true;
+    const result = await method();
+    cachePending = false;
+    if (cacheDisposed) return;
+    refreshCache.disabled = false;
+    clearCache.disabled = !opts.client.clearCache;
+    if (result.ok) {
+      renderCache(result.data);
+      if (clear) cacheNote.textContent = 'Bellek önbelleği temizlendi. SQLite geçmişi korundu.';
+    } else {
+      cacheNote.textContent = result.error.message;
+    }
+  }
+  cachePanel.append(cacheNote, cacheContent);
+  if (opts.client.cacheStats) {
+    const actions = el('div', 'cb-r04-provider-controls');
+    actions.append(refreshCache, clearCache);
+    cachePanel.append(actions);
+    clearCache.disabled = !opts.client.clearCache;
+    refreshCache.addEventListener('click', () => void updateCache());
+    clearCache.addEventListener('click', () => void updateCache(true));
+  }
+  renderCache(cache);
   grid.append(provider, quotaPanel, cachePanel);
   root.append(heading, grid);
 
@@ -424,5 +476,12 @@ export function mountSettingsPanel(opts: SettingsOptions) {
     void probe.test(selected.id);
   });
   render(probe.getState());
-  return { element: root, destroy: () => probe.dispose() };
+  return {
+    element: root,
+    show: () => void updateCache(),
+    destroy: () => {
+      cacheDisposed = true;
+      probe.dispose();
+    },
+  };
 }

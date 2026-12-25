@@ -1,6 +1,8 @@
 import type { TabSnapshot, TabsStateSnapshot } from '../../shared/ipc-contracts';
 import { createContextClient, type ContextRendererBridge } from './context';
 import { mountContextWorkspace, type MountedContextWorkspace } from './context/workspace-view';
+import { classifyOmnibox } from './context/omnibox';
+import type { WorkspaceState } from './context/workspace-controller';
 
 const chromeEl = document.getElementById('browser-chrome');
 const tabListEl = document.getElementById('tab-list');
@@ -19,6 +21,7 @@ const emptyState = document.getElementById('empty-state');
 const emptyNewTabBtn = document.getElementById('empty-new-tab-btn');
 const contextToggle = document.getElementById('context-toggle');
 const contextDock = document.getElementById('context-dock');
+const controlToggle = document.getElementById('control-toggle');
 let contextWorkspace: MountedContextWorkspace | null = null;
 
 let currentState: TabsStateSnapshot = { tabs: [], activeTabId: null };
@@ -29,6 +32,109 @@ let draggedTabId: string | null = null;
 let lastReportedChromeHeight = 0;
 let shuttingDown = false;
 let chromeObserver: ResizeObserver | null = null;
+let fullscreenContext = false;
+let visibilityQueue: Promise<boolean> = Promise.resolve(true);
+const tabSurfaces = new Map<string, 'graph' | 'web'>();
+const graphTitles = new Map<string, string>();
+let initialTab = true;
+
+function graphTab(): boolean {
+  return Boolean(currentState.activeTabId && tabSurfaces.get(currentState.activeTabId) === 'graph');
+}
+function setTabSurface(mode: 'graph' | 'web'): void {
+  if (currentState.activeTabId) tabSurfaces.set(currentState.activeTabId, mode);
+}
+function syncOmnibox(state?: WorkspaceState): void {
+  const tab = getActiveTab();
+  if (!addressInput) return;
+  const changed = tab?.id !== lastSyncedTabId;
+  if (!tab) {
+    if (document.activeElement !== addressInput) addressInput.value = '';
+    lastSyncedTabId = null;
+    lastSyncedUrl = '';
+    return;
+  }
+  const value = graphTab()
+    ? ((state ?? contextWorkspace?.controller.getState())?.query ?? '')
+    : tab.url;
+  if (changed || (document.activeElement !== addressInput && value !== lastSyncedUrl)) {
+    addressInput.value = value;
+    lastSyncedTabId = tab.id;
+    lastSyncedUrl = value;
+  }
+}
+
+function openGraph(focus = false): void {
+  setTabSurface('graph');
+  contextWorkspace?.showResearch();
+  controlToggle?.setAttribute('aria-expanded', 'false');
+  void setContextVisible(true).then((ok) => {
+    if (!ok) showFeedback('Grafik çalışma alanı açılamadı.');
+    syncOmnibox();
+    if (ok && focus) addressInput?.focus();
+  });
+}
+
+function openWeb(): void {
+  setTabSurface('web');
+  contextWorkspace?.showResearch();
+  controlToggle?.setAttribute('aria-expanded', 'false');
+  void setContextVisible(false).then((ok) => {
+    if (!ok) showFeedback('Web görünümü açılamadı.');
+    syncOmnibox();
+  });
+}
+function closeControl(): void {
+  controlToggle?.setAttribute('aria-expanded', 'false');
+  if (graphTab()) openGraph();
+  else openWeb();
+  controlToggle?.focus();
+}
+function openControl(): void {
+  const targetId = currentState.activeTabId;
+  void setContextVisible(true).then((ok) => {
+    if (currentState.activeTabId !== targetId) return;
+    if (!ok) {
+      showFeedback('Kontrol merkezi açılamadı.');
+      return;
+    }
+    contextWorkspace?.showControl();
+    controlToggle?.setAttribute('aria-expanded', 'true');
+  });
+}
+
+function setContextVisible(visible: boolean): Promise<boolean> {
+  const request = visibilityQueue.then(() => applyContextVisible(visible));
+  visibilityQueue = request.catch(() => false);
+  return request;
+}
+
+async function applyContextVisible(visible: boolean): Promise<boolean> {
+  if (!contextDock || !contextToggle || shuttingDown) return false;
+  contextToggle.setAttribute('aria-busy', 'true');
+  try {
+    if (fullscreenContext) {
+      const result = await window.contextBrowser.layout.setContextMode?.(visible);
+      if (!result?.ok || result.data.enabled !== visible) return false;
+    }
+    contextDock.hidden = !visible;
+    document.body.classList.toggle('context-mode', visible && fullscreenContext);
+    contextToggle.setAttribute('aria-expanded', String(visible));
+    contextToggle.setAttribute('title', visible ? 'Web görünümüne dön' : 'Grafik görünümüne geç');
+    contextToggle.setAttribute(
+      'aria-label',
+      visible ? 'Web görünümüne dön' : 'Grafik görünümüne geç',
+    );
+    document.body.dataset['surface'] = visible ? 'graph' : 'web';
+    if (emptyState) emptyState.hidden = visible || Boolean(getActiveTab());
+    syncChromeHeight();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    contextToggle.removeAttribute('aria-busy');
+  }
+}
 
 function getActiveTab(): TabSnapshot | undefined {
   if (!currentState.activeTabId) {
@@ -54,9 +160,10 @@ function syncChromeHeight(): void {
   }
   let height = Math.round(chromeEl.getBoundingClientRect().height);
   // Do not leave the dock hidden behind native WebContentsView if chrome overflows.
-  if (height > 240 && contextDock && !contextDock.hidden) {
+  if (!fullscreenContext && height > 240 && contextDock && !contextDock.hidden) {
     contextDock.hidden = true;
     contextToggle?.setAttribute('aria-expanded', 'false');
+    contextToggle?.setAttribute('aria-label', 'Grafik görünümüne geç');
     contextToggle?.focus();
     height = Math.round(chromeEl.getBoundingClientRect().height);
   }
@@ -164,7 +271,12 @@ function renderTabs(): void {
 
     const titleSpan = document.createElement('span');
     titleSpan.className = 'tab-title';
-    titleSpan.textContent = tab.title;
+    const surfaceTitle =
+      tabSurfaces.get(tab.id) === 'graph'
+        ? graphTitles.get(tab.id) || 'Bağlam araştırması'
+        : tab.title;
+    selectBtn.title = surfaceTitle;
+    titleSpan.textContent = surfaceTitle;
     selectBtn.append(titleSpan);
 
     selectBtn.addEventListener('click', () => {
@@ -257,36 +369,51 @@ function renderControls(): void {
   }
 
   if (emptyState) {
-    emptyState.hidden = hasActiveTab;
+    emptyState.hidden = hasActiveTab || Boolean(contextDock && !contextDock.hidden);
   }
 
-  if (addressInput) {
-    const isEditing = document.activeElement === addressInput;
-    if (!activeTab) {
-      if (!isEditing) {
-        addressInput.value = '';
-      }
-      lastSyncedTabId = null;
-      lastSyncedUrl = '';
-    } else if (
-      activeTab.id !== lastSyncedTabId ||
-      (!isEditing && activeTab.url !== lastSyncedUrl)
-    ) {
-      addressInput.value = activeTab.url;
-      lastSyncedTabId = activeTab.id;
-      lastSyncedUrl = activeTab.url;
-    }
-  }
+  syncOmnibox();
 
   const effectiveError = localValidationError ?? activeTab?.loadError ?? null;
   showFeedback(effectiveError);
 }
 
 function applyState(state: TabsStateSnapshot): void {
+  const previous = currentState.activeTabId;
+  const ids = new Set(state.tabs.map((tab) => tab.id));
+  for (const id of tabSurfaces.keys()) {
+    if (!ids.has(id)) {
+      tabSurfaces.delete(id);
+      graphTitles.delete(id);
+    }
+  }
+  for (const tab of state.tabs) {
+    if (!tabSurfaces.has(tab.id)) tabSurfaces.set(tab.id, initialTab ? 'graph' : 'web');
+  }
+  if (state.tabs.length) initialTab = false;
   currentState = state;
   contextWorkspace?.controller.syncTabs(state);
   renderTabs();
   renderControls();
+  if (fullscreenContext && previous !== state.activeTabId) {
+    contextWorkspace?.showResearch();
+    controlToggle?.setAttribute('aria-expanded', 'false');
+    void setContextVisible(graphTab() || !state.activeTabId).then(() => syncOmnibox());
+  }
+}
+
+async function newResearchTab(): Promise<void> {
+  const result = await window.contextBrowser.tabs.create();
+  if (!result.ok) {
+    localValidationError = result.error.message;
+    renderControls();
+    return;
+  }
+  tabSurfaces.set(result.data.id, 'graph');
+  if (currentState.activeTabId === result.data.id) {
+    openGraph(true);
+    renderTabs();
+  }
 }
 
 function installToolbarKeyboardFallback(): void {
@@ -332,17 +459,12 @@ function installToolbarKeyboardFallback(): void {
 function wireEvents(): void {
   newTabBtn?.addEventListener('click', () => {
     localValidationError = null;
-    void window.contextBrowser.tabs.create().then((result) => {
-      if (!result.ok) {
-        localValidationError = result.error.message;
-        renderControls();
-      }
-    });
+    void newResearchTab();
   });
 
   emptyNewTabBtn?.addEventListener('click', () => {
     localValidationError = null;
-    void window.contextBrowser.tabs.create();
+    void newResearchTab();
   });
 
   backBtn?.addEventListener('click', () => {
@@ -380,33 +502,60 @@ function wireEvents(): void {
 
   addressForm?.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (!addressInput) {
-      return;
-    }
-
-    const rawUrl = addressInput.value;
+    if (!addressInput) return;
     localValidationError = null;
-
-    if (!currentState.activeTabId) {
-      void window.contextBrowser.tabs.create(rawUrl).then((result) => {
-        if (!result.ok) {
-          localValidationError = result.error.message;
-          renderControls();
-        }
-      });
+    const intent = classifyOmnibox(addressInput.value);
+    if (intent.kind === 'invalid') {
+      localValidationError = intent.message;
+      showFeedback(intent.message);
       return;
     }
-
-    void window.contextBrowser.tabs.navigate(currentState.activeTabId, rawUrl).then((result) => {
+    if (intent.kind === 'search') {
+      void (async () => {
+        if (!currentState.activeTabId) await newResearchTab();
+        const state = contextWorkspace?.controller.getState();
+        if (!state?.tabId || !state.available) {
+          showFeedback('Arama motoru bağlantısı hazır değil.');
+          return;
+        }
+        if (state.search.status === 'loading' || state.search.status === 'cancelling') {
+          showFeedback('Devam eden aramayı tamamlayın veya iptal edin.');
+          return;
+        }
+        showFeedback(null);
+        setTabSurface('graph');
+        controlToggle?.setAttribute('aria-expanded', 'false');
+        addressInput.blur();
+        if ((await setContextVisible(true)) && currentState.activeTabId === state.tabId) {
+          await contextWorkspace?.submitQuery(intent.query);
+          renderTabs();
+          syncOmnibox();
+        }
+      })();
+      return;
+    }
+    const tabId = currentState.activeTabId;
+    void (async () => {
+      const result = tabId
+        ? await window.contextBrowser.tabs.navigate(tabId, intent.url)
+        : await window.contextBrowser.tabs.create(intent.url);
       if (!result.ok) {
         localValidationError = result.error.message;
         renderControls();
-      } else {
-        addressInput.value = result.data.url;
-        lastSyncedUrl = result.data.url;
-        addressInput.blur();
+        return;
       }
-    });
+      // A navigation reply belongs to its original tab, not whichever tab became active.
+      const targetId = tabId ?? ('id' in result.data ? result.data.id : currentState.activeTabId);
+      if (targetId) tabSurfaces.set(targetId, 'web');
+      if (targetId !== currentState.activeTabId) {
+        renderTabs();
+        return;
+      }
+      addressInput.value = intent.url;
+      addressInput.blur();
+      openWeb();
+      renderTabs();
+    })();
   });
 
   window.addEventListener('keydown', (event) => {
@@ -419,7 +568,7 @@ function wireEvents(): void {
     } else if (primaryMod && event.key.toLowerCase() === 't') {
       event.preventDefault();
       localValidationError = null;
-      void window.contextBrowser.tabs.create();
+      void newResearchTab();
     } else if (primaryMod && event.key.toLowerCase() === 'w') {
       if (currentState.activeTabId) {
         event.preventDefault();
@@ -453,29 +602,63 @@ function bootstrap(): void {
   }
 
   if (contextDock && contextToggle) {
-    // The Phase 1 bridge has no context methods yet; optional names follow the handoff.
+    // Compatible with the old shell, but the integrated shell exposes the native workspace mode.
     const bridge = window.contextBrowser as typeof window.contextBrowser & ContextRendererBridge;
+    fullscreenContext = typeof bridge.layout.setContextMode === 'function';
+    if (fullscreenContext) {
+      document.body.append(contextDock);
+      contextDock.classList.add('native-workspace');
+    }
     contextWorkspace = mountContextWorkspace(contextDock, {
       client: createContextClient(bridge),
       available:
         typeof bridge.search?.run === 'function' && typeof bridge.search.cancel === 'function',
-      compact: true,
+      compact: !fullscreenContext,
+      onStateChange: (state) => {
+        syncOmnibox(state);
+        if (!state.tabId) return;
+        graphTitles.set(state.tabId, state.query);
+        if (tabSurfaces.get(state.tabId) === 'graph') {
+          const select = tabListEl?.querySelector<HTMLElement>(
+            `[data-tab-select-id="${CSS.escape(state.tabId)}"]`,
+          );
+          const title = state.query || 'Bağlam araştırması';
+          if (select) select.title = title;
+          const text = select?.querySelector('.tab-title');
+          if (text && text.textContent !== title) text.textContent = title;
+        }
+      },
+      onResearch: () => openGraph(),
+      onCloseControl: closeControl,
+      focusOmnibox: () => addressInput?.focus(),
       crossLinksAvailable: typeof bridge.history?.crossLinks === 'function',
       testAvailable: typeof bridge.settings?.testConnection === 'function',
       capabilities: {
         derive: typeof bridge.search?.derive === 'function',
         openSource: async (url) => {
           const result = await window.contextBrowser.tabs.create(url);
-          return result.ok ? 'opened' : 'failed';
+          if (!result.ok) return 'failed';
+          tabSurfaces.set(result.data.id, 'web');
+          if (fullscreenContext) {
+            contextWorkspace?.showResearch();
+            controlToggle?.setAttribute('aria-expanded', 'false');
+            if (!(await setContextVisible(false))) return 'failed';
+          }
+          return 'opened';
         },
       },
     });
     contextToggle.addEventListener('click', () => {
-      contextDock.hidden = !contextDock.hidden;
-      contextToggle.setAttribute('aria-expanded', String(!contextDock.hidden));
-      syncChromeHeight();
-      if (!contextDock.hidden) contextWorkspace?.focusSearch();
+      if (contextWorkspace?.isControlOpen() || contextDock.hidden) openGraph(true);
+      else openWeb();
+      renderTabs();
     });
+    controlToggle?.addEventListener('click', () => {
+      if (contextWorkspace?.isControlOpen()) closeControl();
+      else openControl();
+    });
+    // Graph search is the native home screen, not a secondary results dock.
+    if (fullscreenContext) void setContextVisible(true);
   }
   installToolbarKeyboardFallback();
   wireEvents();

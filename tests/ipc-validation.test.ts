@@ -99,7 +99,11 @@ describe('preload createBrowserApi', () => {
 
     expect(Object.isFrozen(api)).toBe(true);
     expect(Object.isFrozen(api.tabs)).toBe(true);
-    expect(Object.keys(api)).toEqual(['tabs', 'layout']);
+    expect(Object.keys(api)).toEqual(['tabs', 'layout', 'cache', 'search', 'history', 'settings']);
+    expect(Object.isFrozen(api.search)).toBe(true);
+    expect(Object.keys(api.search ?? {}).sort()).toEqual(['cancel', 'derive', 'run']);
+    await api.history?.list();
+    expect(invoke).toHaveBeenCalledWith('history:list', null);
     expect('send' in api).toBe(false);
     expect('invoke' in api).toBe(false);
     expect('ipcRenderer' in api).toBe(false);
