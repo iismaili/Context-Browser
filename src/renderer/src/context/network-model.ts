@@ -36,7 +36,8 @@ export const contextKey = (id: string) => `context:${id}`;
 export const sourceKey = (id: string) => `source:${id}`;
 
 const rounded = (num: number) => Math.round(num * 100) / 100;
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const clamp = (value: number, min: number, max: number) =>
+  Number.isNaN(value) ? min : Math.max(min, Math.min(max, value));
 
 /** Every vertex/edge is derived from the validated map. A shared source is one vertex, not a duplicate.
  * Placement clusters each result at its first owning context; all other memberships retain their edges.
@@ -98,7 +99,9 @@ export function clampPosition(x: number, y: number): { x: number; y: number } {
   };
 }
 export function clampViewport(view: NetworkViewport): NetworkViewport {
-  const zoom = clamp(view.zoom, MIN_NETWORK_ZOOM, MAX_NETWORK_ZOOM);
+  const zoom = Number.isFinite(view.zoom)
+    ? clamp(view.zoom, MIN_NETWORK_ZOOM, MAX_NETWORK_ZOOM)
+    : HOME_VIEW.zoom;
   const w = NETWORK_WIDTH / zoom;
   const h = NETWORK_HEIGHT / zoom;
   return {
@@ -112,11 +115,14 @@ export function zoomNetwork(
   zoom: number,
   anchor: { x: number; y: number },
 ): NetworkViewport {
-  const next = clamp(zoom, MIN_NETWORK_ZOOM, MAX_NETWORK_ZOOM);
-  const ratio = view.zoom / next;
+  const next = Number.isNaN(zoom)
+    ? clampViewport(view).zoom
+    : clamp(zoom, MIN_NETWORK_ZOOM, MAX_NETWORK_ZOOM);
+  const current = clampViewport(view);
+  const ratio = current.zoom / next;
   return clampViewport({
     zoom: next,
-    x: anchor.x - (anchor.x - view.x) * ratio,
-    y: anchor.y - (anchor.y - view.y) * ratio,
+    x: anchor.x - (anchor.x - current.x) * ratio,
+    y: anchor.y - (anchor.y - current.y) * ratio,
   });
 }

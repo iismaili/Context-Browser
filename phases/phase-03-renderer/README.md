@@ -120,3 +120,13 @@ Kullanıcı isteği doğrultusunda kart odaklı sonuç ekranı, bilgi grafiği y
 - TypeScript, Vitest (11 dosya, 95 test), ESLint, Prettier, üretim build ve çevrimdışı önizleme başarılı.
 - Chromium: gerçek deterministik çapraz bağlantı sayfaları, önceki/sonraki, kavramı açma, sağlayıcı test durumu, kota/cache örneği, koyu/açık tema ve 320/390 px duyarlı düzen; R03 regresyon kontrolleri ve güvenli kompakt renderer testleri başarılı. Konsol/sayfa hatası yok.
 - Tam Electron/SQLite uçtan uca test ve canlı GitHub aktarımı bu yerel çalışmada yapılmadı.
+
+
+## R05 — Güvenlik, optimizasyon ve teslim hazırlığı (25 Aralık 2026)
+
+- R01 adaptörü doğrulanmış DTO alanlarını yeni nesnelere kopyalar; bilinmeyen alanlar ve kullanılmayan yerleşim/ad/etiket metadata'sı renderer belleğine taşınmaz. Arama kök/alt harita kapsamı, kontrol karakterleri, URL ve bozuk yanıtlar tekrar denetlenir.
+- Renderer süre sınırları: arama/alt arama 60 sn, iptal 10 sn, geçmiş 15 sn, bağlantı testi 20 sn. Timeout asıl motor çalışmasını doğrudan durdurmaz; arama oturumu kendi watchdog timeout'unda aynı requestId+tabId ile en iyi çaba iptalini ister. Diğer arayüzler timeout sonucuyla kilitten çıkar; geç yanıt UI'ya yansımaz. Yeni IPC kanalı eklenmedi.
+- Grafik sürüklemede yalnızca taşınan düğüm ve bağlantılı çizgilerin ilgili uçları yazılır. Filtrede boş sorgu hızlı yol ve ham metin değişimine duyarlı WeakMap normalizasyonu; sınır dışı/NaN koordinat koruması; gizli grafik düğümleri a11y ağacından çıkarılır.
+- Gerçek Electron 45.8.2 testinde kapanış SIGTRAP hatası yeniden üretildi. Aşama 1 native yaşam döngüsüne sınırlı, sözleşmeyi değiştirmeyen düzeltme: WebContentsView'lar native parent yok edilmeden önce ayrılır ve kapatılır; IPC handler'lar pencere kapandıktan sonra temizlenir; dispose sonrası layout reddedilir; ResizeObserver kapanırken ayrılır. Tekrar testinde uygulama ve view kapanışı başarılı.
+- `npm run release:check` otomatik kalite kapısı, `npm run build:release` minify/sourcemap'siz paket, `npm run verify:release` CSP ve boyut/demoların ayrılığı kontrolü. `npm run test:electron` gerçek yerel IPC + WebContentsView testini izole profil ve loopback fixture ile yapar. Sandbox/devre dışı bırakma bayrağı kullanılmaz.
+- Ayrıntılı ölçüm ve kalan ekip bağımlılıkları: [HANDOFF.md](HANDOFF.md).

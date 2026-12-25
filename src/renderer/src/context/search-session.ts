@@ -113,6 +113,10 @@ export class ContextSearchSession {
     } else if (result.error.code === 'CANCELLED') {
       this.publish({ status: 'cancelled', acknowledged: true });
     } else {
+      // The renderer watchdog does not stop work in main. Request scoped cancellation
+      // only for our own synthetic timeout; a late response cannot revive this search.
+      if (result.error.code === 'TIMEOUT' && result.error.traceId.startsWith('renderer_'))
+        void this.client.cancel(scope);
       this.publish({ status: 'error', error: result.error });
     }
   }

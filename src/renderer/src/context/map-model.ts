@@ -32,30 +32,40 @@ function normalize(text: string): string {
     .replace(/ı/g, 'i');
 }
 
+// Weak keys allow maps to be garbage-collected. Guard cached text by its raw value
+// so accidental object mutation cannot make the filter stale.
+const normalizedText = new WeakMap<object, { raw: string; value: string }>();
+function cachedText(key: object, raw: string): string {
+  const cached = normalizedText.get(key);
+  if (cached?.raw === raw) return cached.value;
+  const value = normalize(raw);
+  normalizedText.set(key, { raw, value });
+  return value;
+}
+function searchTerms(filter: string): string[] {
+  return normalize(filter.slice(0, MAX_SOURCE_FILTER_LENGTH)).trim().split(/\s+/).filter(Boolean);
+}
+
 /** Stable source order, no duplicates, selected node intersection and local text filtering. */
 export function filterSources(map: ContextMap, nodeId: string | null, filter: string): Source[] {
   const node = nodeId ? map.nodes.find((entry) => entry.id === nodeId) : undefined;
   if (nodeId && !node) return [];
   const allowed = node ? new Set(node.resultIds) : null;
-  const terms = normalize(filter.slice(0, MAX_SOURCE_FILTER_LENGTH))
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
+  const terms = searchTerms(filter);
   return map.results.filter((source) => {
     if (allowed && !allowed.has(source.id)) return false;
-    const text = normalize(`${source.title} ${source.snippet} ${source.url}`);
+    if (terms.length === 0) return true;
+    const text = cachedText(source, `${source.title} ${source.snippet} ${source.url}`);
     return terms.every((term) => text.includes(term));
   });
 }
 
 /** Filter graph nodes without moving the remaining nodes or inventing new relationships. */
 export function filterNodes(map: ContextMap, filter: string): MapNode[] {
-  const terms = normalize(filter.slice(0, MAX_SOURCE_FILTER_LENGTH))
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
+  const terms = searchTerms(filter);
   return map.nodes.filter((node) => {
-    const text = normalize(`${node.label} ${node.description} ${node.subquery}`);
+    if (terms.length === 0) return true;
+    const text = cachedText(node, `${node.label} ${node.description} ${node.subquery}`);
     return terms.every((term) => text.includes(term));
   });
 }

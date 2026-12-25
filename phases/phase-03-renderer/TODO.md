@@ -39,6 +39,10 @@
 - [ ] Kalıcı SQLite geçmişi, kayıtlı haritaları kimlikle getirme ve sağlayıcı yapılandırma değişiklikleri — **BLOCKED**: ilgili ekip altyapısı ve yetkilendirilmiş sözleşme.
 
 ## R05 — Teslim
-- [ ] UI erişilebilirlik, performans ve güvenlik kontrolleri.
-- [ ] Gerçek Electron üzerinden uçtan uca test.
-- [ ] Ekip incelemesi için feature dalında PR; main'e kendiliğinden merge yok.
+- [x] Renderer yanıt projeksiyonu, istek kapsamı, süre sınırı, geç yanıt ve URL/girdi güvenliği; regresyon testleri.
+- [x] SVG çizim iş yükü azaltma, sınırlı/WeakMap metin indeksi, geçersiz grafik koordinatı ve gizli düğümlerin erişilebilirlik kontrolü.
+- [x] Kilitli bağımlılık taraması, üretim boyut bütçeleri, CSP ve demo/sourcemap izolasyonu.
+- [x] Gerçek Electron native kabuk testi: preload/IPC, sekmeler, navigasyon, sandbox ve kapanış; kapanışta native view yaşam döngüsü ve geç layout IPC düzeltmesi.
+- [x] TypeScript, Vitest, ESLint, Prettier, üretim build ve offline önizleme doğrulaması; ekip devir notu.
+- [ ] Gerçek motor araması, çapraz bağlantı/ayarlar ve SQLite ile tam Electron uçtan uca test — **BLOCKED**: ilgili IPC/yerleşim/SQLite sözleşmeleri bekleniyor.
+- [ ] Feature dalını GitHub'a aktarma ve ekip PR incelemesi — **BLOCKED**: uzak dal bağlantısı ve açık aktarım onayı gerekir; main'e kendiliğinden merge yok.

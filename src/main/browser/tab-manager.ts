@@ -323,13 +323,18 @@ export class TabManager {
   }
 
   public setChromeHeight(height: number): IpcResult<{ height: number }> {
+    if (this.disposed)
+      return {
+        ok: false,
+        error: { code: 'INTERNAL_ERROR', message: 'Sekme yöneticisi kapatıldı.' },
+      };
     this.chromeHeight = height;
     this.updateLayout();
     return { ok: true, data: { height: this.chromeHeight } };
   }
 
   public updateLayout(): void {
-    this.syncViewsVisibilityAndBounds();
+    if (!this.disposed) this.syncViewsVisibilityAndBounds();
   }
 
   public disposeAll(): void {

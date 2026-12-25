@@ -100,6 +100,22 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
     return { ...edge, line };
   });
   const vertices = new Map<string, SVGGElement>();
+  const incidentEdges = new Map<string, typeof edgeEls>();
+  for (const edge of edgeEls) {
+    for (const key of [edge.from, edge.to]) {
+      const adjacent = incidentEdges.get(key) ?? [];
+      adjacent.push(edge);
+      incidentEdges.set(key, adjacent);
+    }
+  }
+  const sourceOwners = new Map<string, Set<string>>();
+  for (const node of map.nodes) {
+    for (const id of node.resultIds) {
+      const owners = sourceOwners.get(id) ?? new Set<string>();
+      owners.add(node.id);
+      sourceOwners.set(id, owners);
+    }
+  }
   let selection: NetworkSelection = {
     nodeIds: new Set(map.nodes.map((n) => n.id)),
     sourceIds: new Set(map.results.map((s) => s.id)),
@@ -139,7 +155,9 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
     const screen = canvas.getScreenCTM();
     if (!screen) return { x: NETWORK_WIDTH / 2, y: NETWORK_HEIGHT / 2 };
     const point = new DOMPoint(clientX, clientY).matrixTransform(screen.inverse());
-    return { x: point.x, y: point.y };
+    return Number.isFinite(point.x) && Number.isFinite(point.y)
+      ? { x: point.x, y: point.y }
+      : { x: NETWORK_WIDTH / 2, y: NETWORK_HEIGHT / 2 };
   }
   function basicZoom(factor: number) {
     viewport = zoomNetwork(viewport, viewport.zoom * factor, {
@@ -177,7 +195,7 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
     return vertex.kind === 'context'
       ? selection.nodeIds.has(vertex.id)
       : selection.sourceIds.has(vertex.id) &&
-          map.nodes.some((n) => selection.nodeIds.has(n.id) && n.resultIds.includes(vertex.id!));
+          [...(sourceOwners.get(vertex.id) ?? [])].some((id) => selection.nodeIds.has(id));
   }
   function activate(vertex: NetworkVertex) {
     if (!enabled(vertex)) return;
@@ -267,19 +285,19 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
     vertexLayer.append(group);
     vertices.set(vertex.key, group);
   }
-  // Source dots and context circles are bounded in count, so updating their edges is inexpensive.
-  function drawPositions() {
-    for (const [key, vertex] of positions)
-      vertices.get(key)?.setAttribute('transform', `translate(${vertex.x} ${vertex.y})`);
-    for (const edge of edgeEls) {
-      const from = positions.get(edge.from),
-        to = positions.get(edge.to);
-      if (!from || !to) continue;
-      edge.line.setAttribute('x1', String(from.x));
-      edge.line.setAttribute('y1', String(from.y));
-      edge.line.setAttribute('x2', String(to.x));
-      edge.line.setAttribute('y2', String(to.y));
+  function drawPosition(key: string) {
+    const vertex = positions.get(key);
+    if (!vertex) return;
+    vertices.get(key)?.setAttribute('transform', `translate(${vertex.x} ${vertex.y})`);
+    // Only changed endpoints are written. Other vertices and edges remain untouched.
+    for (const edge of incidentEdges.get(key) ?? []) {
+      const endpoint = edge.from === key ? '1' : '2';
+      edge.line.setAttribute(`x${endpoint}`, String(vertex.x));
+      edge.line.setAttribute(`y${endpoint}`, String(vertex.y));
     }
+  }
+  function drawPositions() {
+    for (const key of positions.keys()) drawPosition(key);
   }
 
   let drag: {
@@ -302,7 +320,7 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
     const vertex = key ? positions.get(key) : undefined;
     if (vertex && !enabled(vertex)) return;
     const matrix = canvas.getScreenCTM();
-    if (!matrix) return;
+    if (!matrix || !Number.isFinite(matrix.a) || Math.abs(matrix.a) < 0.000001) return;
     suppressedClick = null;
     drag = {
       pointerId: event.pointerId,
@@ -332,11 +350,14 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
     if (active.key) {
       const vertex = positions.get(active.key);
       if (vertex) {
-        Object.assign(
-          vertex,
-          clampPosition(active.initial.x + dx * active.units, active.initial.y + dy * active.units),
+        const next = clampPosition(
+          active.initial.x + dx * active.units,
+          active.initial.y + dy * active.units,
         );
-        drawPositions();
+        if (vertex.x !== next.x || vertex.y !== next.y) {
+          Object.assign(vertex, next);
+          drawPosition(active.key);
+        }
       }
     } else {
       viewport = clampViewport({
@@ -372,10 +393,11 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
       selection = next;
       const selectedKey = next.selectedNodeId ? contextKey(next.selectedNodeId) : ROOT_KEY;
       const selectedSource = next.selectedSourceId ? sourceKey(next.selectedSourceId) : null;
+      const visibleKeys = new Set(model.vertices.filter(enabled).map((vertex) => vertex.key));
       for (const vertex of model.vertices) {
         const group = vertices.get(vertex.key);
         if (!group) continue;
-        const visible = enabled(vertex);
+        const visible = visibleKeys.has(vertex.key);
         const active = vertex.key === selectedKey || vertex.key === selectedSource;
         group.dataset['visible'] = String(visible);
         group.dataset['active'] = String(active);
@@ -383,13 +405,13 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
           vertex.kind === 'context' && Boolean(next.selectedNodeId) && !active,
         );
         group.setAttribute('aria-pressed', String(active));
+        if (!visible && document.activeElement === group) vertices.get(ROOT_KEY)?.focus();
+        group.setAttribute('aria-hidden', String(!visible));
         group.setAttribute('aria-disabled', String(!visible));
         group.setAttribute('tabindex', visible ? '0' : '-1');
       }
       for (const edge of edgeEls) {
-        const from = positions.get(edge.from),
-          to = positions.get(edge.to);
-        const visible = Boolean(from && to && enabled(from) && enabled(to));
+        const visible = visibleKeys.has(edge.from) && visibleKeys.has(edge.to);
         const active =
           Boolean(next.selectedNodeId || selectedSource) &&
           (edge.from === selectedKey || edge.to === selectedKey || edge.to === selectedSource);

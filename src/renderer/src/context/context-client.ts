@@ -1,4 +1,6 @@
 import {
+  cleanPlainText,
+  normalizeSearchQuery,
   DEFAULT_CROSS_LINKS_LIMIT,
   ENTITY_ID_PATTERN,
   MAX_CONTEXT_NODES,
@@ -19,6 +21,7 @@ import {
   type ContextMap,
   type CrossLinksPage,
   type CrossLinksRequest,
+  type SearchCancelAck,
   type TestConnectionRequest,
   type ContextSearchEngineApi,
   type FailureCode,
@@ -41,6 +44,14 @@ export type ContextClient = Pick<
   'run' | 'derive' | 'cancel' | 'crossLinks' | 'testConnection'
 >;
 
+/** Generous renderer watchdogs; main/preload still owns transport cancellation. */
+export const RENDERER_DEADLINES_MS = {
+  search: 60_000,
+  cancel: 10_000,
+  history: 15_000,
+  provider: 20_000,
+} as const;
+
 const failureMessages: Record<FailureCode, string> = {
   INVALID_INPUT: 'Arama isteğini kontrol edin.',
   OFFLINE: 'Ağ bağlantısı kurulamadı.',
@@ -61,7 +72,7 @@ function localFailure<T>(code: FailureCode, message = failureMessages[code]): Ou
     error: {
       code,
       message,
-      retryable: code === 'UNAVAILABLE',
+      retryable: code === 'UNAVAILABLE' || code === 'TIMEOUT',
       traceId: `renderer_${crypto.randomUUID()}`,
     },
   };
@@ -88,6 +99,7 @@ function isValidMap(map: ContextMap): boolean {
     ENTITY_ID_PATTERN.test(map.id) &&
     typeof map.query === 'string' &&
     map.query.length <= MAX_QUERY_LENGTH &&
+    normalizeSearchQuery(map.query).ok &&
     Number.isSafeInteger(map.revision) &&
     map.revision >= 1 &&
     typeof map.createdAt === 'string' &&
@@ -104,10 +116,12 @@ function isValidMap(map: ContextMap): boolean {
         ENTITY_ID_PATTERN.test(node.id) &&
         typeof node.label === 'string' &&
         node.label.length <= MAX_NODE_LABEL_LENGTH &&
+        cleanPlainText(node.label, MAX_NODE_LABEL_LENGTH).length > 0 &&
         typeof node.description === 'string' &&
         node.description.length <= MAX_NODE_DESCRIPTION_LENGTH &&
         typeof node.subquery === 'string' &&
         node.subquery.length <= MAX_QUERY_LENGTH &&
+        normalizeSearchQuery(node.subquery).ok &&
         Array.isArray(node.resultIds) &&
         node.resultIds.length <= MAX_SEARCH_RESULTS,
     ) &&
@@ -117,6 +131,7 @@ function isValidMap(map: ContextMap): boolean {
         ENTITY_ID_PATTERN.test(source.id) &&
         typeof source.title === 'string' &&
         source.title.length <= MAX_SOURCE_TITLE_LENGTH &&
+        cleanPlainText(source.title, MAX_SOURCE_TITLE_LENGTH).length > 0 &&
         typeof source.url === 'string' &&
         typeof source.snippet === 'string' &&
         source.snippet.length <= MAX_SNIPPET_LENGTH,
@@ -163,6 +178,7 @@ function isValidConnection(result: ConnectionTestResult, request: TestConnection
     ['ok', 'degraded', 'unavailable', 'auth_error', 'rate_limited'].includes(result.status) &&
     Number.isFinite(result.latencyMs) &&
     result.latencyMs >= 0 &&
+    result.latencyMs <= 600_000 &&
     typeof result.fallbackSupported === 'boolean' &&
     ['llm', 'ollama', 'tfidf'].includes(result.fallbackMode) &&
     typeof result.configured === 'boolean' &&
@@ -177,38 +193,116 @@ function isValidConnection(result: ConnectionTestResult, request: TestConnection
   );
 }
 
+/** Retain only the renderer's current contract fields, not bridge metadata or arbitrary extras.
+ * In particular, future persistent layout/name/tags metadata is deliberately not stored by R05.
+ */
+function projectMap(map: ContextMap): ContextMap {
+  const projected: ContextMap = {
+    id: map.id,
+    query: cleanPlainText(map.query, MAX_QUERY_LENGTH),
+    ...(map.parentMapId !== undefined ? { parentMapId: map.parentMapId } : {}),
+    ...(map.parentNodeId !== undefined ? { parentNodeId: map.parentNodeId } : {}),
+    nodes: map.nodes.map((node) => ({
+      id: node.id,
+      label: cleanPlainText(node.label, MAX_NODE_LABEL_LENGTH),
+      description: cleanPlainText(node.description, MAX_NODE_DESCRIPTION_LENGTH),
+      subquery: cleanPlainText(node.subquery, MAX_QUERY_LENGTH),
+      resultIds: [...node.resultIds],
+    })),
+    results: map.results.map((source) => ({
+      id: source.id,
+      title: cleanPlainText(source.title, MAX_SOURCE_TITLE_LENGTH),
+      url: new URL(source.url).toString(),
+      snippet: cleanPlainText(source.snippet, MAX_SNIPPET_LENGTH),
+    })),
+    revision: map.revision,
+    createdAt: new Date(map.createdAt).toISOString(),
+    mode: map.mode,
+    cached: map.cached,
+  };
+  if (!validateContextMapIntegrity(projected).ok) throw new Error('Invalid projected map');
+  return projected;
+}
+
+function projectLinks(page: CrossLinksPage): CrossLinksPage {
+  return {
+    items: page.items.map((link) => ({
+      sourceMapId: link.sourceMapId,
+      sourceNodeId: link.sourceNodeId,
+      targetMapId: link.targetMapId,
+      targetNodeId: link.targetNodeId,
+      similarity: link.similarity,
+    })),
+    nextCursor: page.nextCursor,
+  };
+}
+function projectConnection(result: ConnectionTestResult): ConnectionTestResult {
+  const quota = result.quota;
+  return {
+    providerId: result.providerId,
+    status: result.status,
+    latencyMs: result.latencyMs,
+    fallbackSupported: result.fallbackSupported,
+    fallbackMode: result.fallbackMode,
+    configured: result.configured,
+    ...(quota !== undefined
+      ? {
+          quota: {
+            dailyLimit: quota.dailyLimit,
+            usedToday: quota.usedToday,
+            remainingToday: quota.remainingToday,
+            resetAtUtc: new Date(quota.resetAtUtc).toISOString(),
+          },
+        }
+      : {}),
+  };
+}
+function projectCancel(ack: SearchCancelAck): SearchCancelAck {
+  return { requestId: ack.requestId, tabId: ack.tabId, cancelled: ack.cancelled };
+}
+function bindMethod<Req, Res>(
+  owner: unknown,
+  method: ((request: Req) => Promise<Outcome<Res>>) | undefined,
+) {
+  return typeof method === 'function' ? method.bind(owner) : undefined;
+}
+
 async function invoke<Request, Response>(
   validated: ValidationResult<Request>,
   transport: ((request: Request) => Promise<Outcome<Response>>) | undefined,
-  validateResponse?: (response: Response) => boolean,
+  timeoutMs: number,
+  validateResponse: (response: Response, request: Request) => boolean,
+  project: (response: Response) => Response,
 ): Promise<Outcome<Response>> {
-  if (!validated.ok) {
-    return localFailure('INVALID_INPUT', validated.message);
-  }
-  if (!transport) {
-    return localFailure('UNAVAILABLE');
-  }
+  if (!validated.ok) return localFailure('INVALID_INPUT', validated.message);
+  if (!transport) return localFailure('UNAVAILABLE');
 
-  let result: Outcome<Response>;
+  const deadline = Symbol('renderer deadline');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let result: Outcome<Response> | typeof deadline;
   try {
-    result = await transport(validated.value);
+    result = await Promise.race([
+      transport(validated.value),
+      new Promise<typeof deadline>((resolve) => {
+        timer = setTimeout(() => resolve(deadline), timeoutMs);
+      }),
+    ]);
   } catch {
     // Transport rejection is not a provider error; do not forward exception text.
     return localFailure('UNAVAILABLE');
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
-
+  if (result === deadline) return localFailure('TIMEOUT');
   try {
-    if (result.ok === false) {
-      return sanitizeFailure(result);
-    }
+    if (result.ok === false) return sanitizeFailure(result);
     if (
       result.ok !== true ||
       result.data == null ||
-      (validateResponse && !validateResponse(result.data))
-    ) {
+      !validateResponse(result.data, validated.value)
+    )
       return localFailure('INTERNAL');
-    }
-    return result;
+    return { ok: true, data: project(result.data) };
   } catch {
     return localFailure('INTERNAL');
   }
@@ -223,34 +317,56 @@ export function createContextClient(bridge?: ContextRendererBridge): ContextClie
   const settings = bridge?.settings;
   return {
     run: (request) =>
-      invoke(validateSearchRunRequest(request), search?.run?.bind(search), isValidMap),
+      invoke(
+        validateSearchRunRequest(request),
+        bindMethod(search, search?.run),
+        RENDERER_DEADLINES_MS.search,
+        (map, req) =>
+          isValidMap(map) &&
+          map.parentMapId === undefined &&
+          map.parentNodeId === undefined &&
+          cleanPlainText(map.query, MAX_QUERY_LENGTH).toLocaleLowerCase('tr-TR') ===
+            req.query.toLocaleLowerCase('tr-TR'),
+        projectMap,
+      ),
     derive: (request) =>
       invoke(
         validateSearchDeriveRequest(request),
-        search?.derive?.bind(search),
-        (map) =>
+        bindMethod(search, search?.derive),
+        RENDERER_DEADLINES_MS.search,
+        (map, req) =>
           isValidMap(map) &&
-          map.parentMapId === request.mapId &&
-          map.parentNodeId === request.nodeId,
+          map.id !== req.mapId &&
+          map.parentMapId === req.mapId &&
+          map.parentNodeId === req.nodeId,
+        projectMap,
       ),
     cancel: (request) =>
       invoke(
         validateSearchCancelRequest(request),
-        search?.cancel?.bind(search),
-        (ack) =>
-          ack.requestId === request.requestId &&
-          ack.tabId === request.tabId &&
+        bindMethod(search, search?.cancel),
+        RENDERER_DEADLINES_MS.cancel,
+        (ack, req) =>
+          ack.requestId === req.requestId &&
+          ack.tabId === req.tabId &&
           typeof ack.cancelled === 'boolean',
+        projectCancel,
       ),
     crossLinks: (request) =>
-      invoke(validateCrossLinksRequest(request), history?.crossLinks?.bind(history), (page) =>
-        isValidCrossLinks(page, request),
+      invoke(
+        validateCrossLinksRequest(request),
+        bindMethod(history, history?.crossLinks),
+        RENDERER_DEADLINES_MS.history,
+        isValidCrossLinks,
+        projectLinks,
       ),
     testConnection: (request) =>
       invoke(
         validateTestConnectionRequest(request),
-        settings?.testConnection?.bind(settings),
-        (result) => isValidConnection(result, request),
+        bindMethod(settings, settings?.testConnection),
+        RENDERER_DEADLINES_MS.provider,
+        isValidConnection,
+        projectConnection,
       ),
   };
 }

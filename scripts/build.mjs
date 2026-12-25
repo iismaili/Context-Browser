@@ -6,7 +6,7 @@ import esbuild from 'esbuild';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const distDir = path.join(rootDir, 'dist');
-const isProd = process.env['NODE_ENV'] === 'production';
+const isProd = process.env['NODE_ENV'] === 'production' || process.argv.includes('--production');
 
 async function copyStaticAssets() {
   const rendererDist = path.join(distDir, 'renderer');

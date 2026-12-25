@@ -27,6 +27,8 @@ let lastSyncedTabId: string | null = null;
 let lastSyncedUrl = '';
 let draggedTabId: string | null = null;
 let lastReportedChromeHeight = 0;
+let shuttingDown = false;
+let chromeObserver: ResizeObserver | null = null;
 
 function getActiveTab(): TabSnapshot | undefined {
   if (!currentState.activeTabId) {
@@ -47,7 +49,7 @@ function isAriaDisabled(element: HTMLElement | null): boolean {
 }
 
 function syncChromeHeight(): void {
-  if (!chromeEl || !window.contextBrowser) {
+  if (shuttingDown || !chromeEl || !window.contextBrowser) {
     return;
   }
   let height = Math.round(chromeEl.getBoundingClientRect().height);
@@ -60,7 +62,15 @@ function syncChromeHeight(): void {
   }
   if (height >= 48 && height <= 240 && height !== lastReportedChromeHeight) {
     lastReportedChromeHeight = height;
-    void window.contextBrowser.layout.setChromeHeight(height);
+    void window.contextBrowser.layout
+      .setChromeHeight(height)
+      .then((result) => {
+        if (!result.ok && lastReportedChromeHeight === height) lastReportedChromeHeight = 0;
+      })
+      .catch(() => {
+        // IPC can disappear during close; do not leave an unhandled rejection.
+        if (lastReportedChromeHeight === height) lastReportedChromeHeight = 0;
+      });
   }
 }
 
@@ -471,10 +481,10 @@ function bootstrap(): void {
   wireEvents();
 
   if (chromeEl && typeof ResizeObserver !== 'undefined') {
-    const observer = new ResizeObserver(() => {
+    chromeObserver = new ResizeObserver(() => {
       syncChromeHeight();
     });
-    observer.observe(chromeEl);
+    chromeObserver.observe(chromeEl);
   }
   syncChromeHeight();
 
@@ -483,6 +493,9 @@ function bootstrap(): void {
   });
 
   window.addEventListener('beforeunload', () => {
+    shuttingDown = true;
+    chromeObserver?.disconnect();
+    chromeObserver = null;
     unsubscribe();
     contextWorkspace?.destroy();
   });
