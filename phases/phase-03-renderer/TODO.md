@@ -52,7 +52,8 @@
 - [x] Native tam ekran Graph Studio ve web moduna dönüş.
 - [x] SQLite son 40 harita, geçmiş geri yükleme ve bellek cache ölçüm/temizleme.
 - [x] Yerel HTTP sağlayıcı fixture, gerçek Electron ve SQLite, negatif güvenlik testleri.
-- [ ] Ekip IPC/SQLite incelemesi ve R06 feature dalına aktarım (açık push onayı).
+- [x] R06/R07 feature dalına aktarım: PR #4, a8cee4b.
+- [ ] Ekip IPC/SQLite sözleşme incelemesi.
 - [ ] Dış sağlayıcı yapılandırması ve canlı test; dağıtım platformu QA.
 
 Ayrıntı: [R06-INTEGRATION.md](R06-INTEGRATION.md).
@@ -62,7 +63,8 @@ Ayrıntı: [R06-INTEGRATION.md](R06-INTEGRATION.md).
 - [x] Kaynakların birincil sonuç grafiği; başlık, alan adı ve tek tıklamayla güvenli kaynak açma.
 - [x] Koyu/açık tema, filtre, ikinci bağlam grafiği, yakınlaştırma ve kaydırma.
 - [x] 0–20 kaynak geometrisi, native 20 kaynak ve tema smoke testleri.
-- [ ] Ekip dalı aktarımı ve dış sağlayıcıyla canlı kabul.
+- [x] R07 feature dalına aktarım: PR #4, a8cee4b.
+- [ ] Dış sağlayıcıyla canlı kabul.
 
 Ayrıntı: [R07-GRAPH-FIRST.md](R07-GRAPH-FIRST.md).
 
@@ -71,7 +73,17 @@ Ayrıntı: [R07-GRAPH-FIRST.md](R07-GRAPH-FIRST.md).
 - [x] URL/sorgu ayrımı, tehlikeli protokol reddi ve sekme kapsamı.
 - [x] Ayrı kontrol merkezi: araştırmaya dönüş, geçmiş, sağlayıcı ayarları ve kalıcı tema tercihi.
 - [x] Grafik başlangıcı ve kaynak açma; web/grafik yüzeyine dönüş, yeni sekme ve tema kalıcılığı native QA.
-- [ ] Kullanıcı tasarım onayı ve R08 feature dalına aktarım.
+- [x] Kullanıcı tasarım onayı ve R08 feature dalına aktarım: PR #5, 2cc6597; 89/89 kaynak dosyası staging ZIP doğrulaması.
 - [ ] Dış arama sağlayıcılarıyla canlı kabul testi.
 
 Ayrıntı: [R08-UNIFIED-TOOLBAR.md](R08-UNIFIED-TOOLBAR.md).
+
+## R09 — Canlı sağlayıcı kabul hazırlığı
+
+- [x] Varsayılan ağsız QA ile açık sağlayıcı seçimi gerektiren canlı kabul komutunu ayır.
+- [x] Eksik/geçersiz sağlayıcı seçiminde istek göndermeden dur; yalnız seçilmiş sağlayıcıyı etkin bırak.
+- [x] Native grafik, tek istek, cache hit ve SQLite tekrar açılışını yerel HTTP fixture ile doğrula.
+- [ ] Kullanıcı/team tarafından seçilen gerçek sağlayıcı ile canlı kabul.
+- [ ] Hedef Windows/macOS paket ve kurulum testi; ekip incelemesi.
+
+Ayrıntı: [R09-PROVIDER-ACCEPTANCE.md](R09-PROVIDER-ACCEPTANCE.md).

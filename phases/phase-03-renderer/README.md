@@ -138,3 +138,7 @@ R05 GitHub PR #3 ile birleştirildi. Sonraki yerel çalışma, mevcut motoru ger
 ## R08 — Birleşik tarayıcı araç çubuğu (25 Aralık 2026)
 
 R07 grafik öncelikli ekranı korunarak adres/sorgu alanı sekmelerin altındaki tek gezinme şeridine taşındı. Araştırma, görünüm, geçmiş ve sağlayıcı ayarları ayrı kontrol merkezinde düzenlendi. Ayrıntılar: [R08 teslim ve güvenlik notu](R08-UNIFIED-TOOLBAR.md).
+
+## R09 — Canlı sağlayıcı kabul hazırlığı (25 Aralık 2026)
+
+R08 PR #5 ile feature dalına aktarıldı. Canlı sağlayıcı kabulü için ayrı, opt-in native test komutu ve tek istek doğrulayan loopback fixture eklendi. Veri/anahtar sınırları, komutlar ve kalan kapılar: [R09 kabul notu](R09-PROVIDER-ACCEPTANCE.md).

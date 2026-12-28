@@ -16,4 +16,4 @@
 
 ## Teslim sınırı
 
-R08 yerel geliştirme dalında hazırlanmıştır. GitHub push/merge için açık onay beklenir; ana dal değiştirilmez. Dış arama sağlayıcıları ve hedef işletim sistemine özel paket testi ayrıca yapılmalıdır.
+R08 kullanıcı onayıyla GitHub feature dalına PR #5 üzerinden squash merge edilmiştir (2cc6597). Staging ZIP 89/89 dosyada yerel R08 arşiviyle byte-byte eşleşti. Ana dal değiştirilmedi. Dış arama sağlayıcıları ve hedef işletim sistemine özel paket testi ayrıca yapılmalıdır.
