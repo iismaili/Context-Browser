@@ -93,8 +93,25 @@ Ayrıntı: [R09-PROVIDER-ACCEPTANCE.md](R09-PROVIDER-ACCEPTANCE.md).
 ## R10 — SearXNG yerel operatör hazırlığı
 
 - [x] Yerel, JSON etkin yapılandırma üretimi; rastgele secret, Git ignore, mevcut dosyayı koruma ve 3/3 izole Node testi.
-- [ ] Docker kurulumu ve onaylı imaj digest'i kontrolü; gerçek yerel servis başlatma ve port izolasyonu — **BLOCKED**: Docker/Podman ve erişilebilir SearXNG origin mevcut değil.
+- [ ] Docker kurulumu ve onaylı imaj digest'i kontrolü; gerçek yerel servis başlatma ve port izolasyonu — **KISMİ**: kullanıcı kendi bilgisayarında Docker ve SearXNG ekranının açıldığını bildirdi. Digest ve port izolasyon çıktıları ayrıca doğrulanmalı.
 - [ ] Canlı R09 sağlayıcı kabulü; R10 full release:check ve hedef işletim sistemi paket/kurulum testi.
-- [ ] R10 kullanıcı incelemesi ve GitHub aktarım onayı.
+- [x] R10 kullanıcı onayıyla feature dalına aktarım: PR #8, eef6de1; staging 95/95 eşleşti.
 
 Ayrıntı: [R10-SEARXNG-LOCAL.md](R10-SEARXNG-LOCAL.md).
+
+## R11 — Gerçek arama
+
+- [x] Kullanıcı, kendi bilgisayarında gerçek SearXNG sonuçlarının Context Browser grafiğinde göründüğünü bildirdi (manuel ürün kontrolü).
+- [ ] `R09_PROVIDER_ACCEPTANCE_PASS` çıktısıyla otomatik canlı arama, cache ve SQLite kabulünü belgele.
+- [ ] Hedef Windows/macOS paket kurulumu ve ekip sözleşme incelemesi.
+
+## R12 — Yerel başlatma ve kabul kolaylığı
+
+- [x] Manuel ortam değişkeni gerektirmeyen, yalnız loopback SearXNG kullanan başlatma komutu; mevcut IPC ve grafik mimarisi korunur.
+- [x] Sorgusuz yerel HTTP erişim kontrolü, 3 saniye sınırı, redirect reddi, diğer arama sağlayıcılarının child process ortamından çıkarılması.
+- [x] Açık opt-in canlı kabul komutu; mevcut R09 native testi kullanılır.
+- [x] Yeni 10/10 + R10 3/3 bağımsız Node testi; `release:check` bu testleri de içerir.
+- [ ] Tüm bağımlılıklarla release:check ve hedef Windows'ta gerçek başlatma/kabul (bu çalışma ortamında npm paketi önbelleği ve Docker yok).
+- [ ] Kullanıcı incelemesi ve R12 feature dalına aktarım onayı.
+
+Ayrıntı: [R12-LOCAL-LAUNCH.md](R12-LOCAL-LAUNCH.md).
