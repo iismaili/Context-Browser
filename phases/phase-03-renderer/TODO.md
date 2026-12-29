@@ -87,3 +87,14 @@ Ayrıntı: [R08-UNIFIED-TOOLBAR.md](R08-UNIFIED-TOOLBAR.md).
 - [ ] Hedef Windows/macOS paket ve kurulum testi; ekip incelemesi.
 
 Ayrıntı: [R09-PROVIDER-ACCEPTANCE.md](R09-PROVIDER-ACCEPTANCE.md).
+
+- [x] R09 feature dalına aktarım: PR #7, 999b8b3; staging 92/92 eşleşti.
+
+## R10 — SearXNG yerel operatör hazırlığı
+
+- [x] Yerel, JSON etkin yapılandırma üretimi; rastgele secret, Git ignore, mevcut dosyayı koruma ve 3/3 izole Node testi.
+- [ ] Docker kurulumu ve onaylı imaj digest'i kontrolü; gerçek yerel servis başlatma ve port izolasyonu — **BLOCKED**: Docker/Podman ve erişilebilir SearXNG origin mevcut değil.
+- [ ] Canlı R09 sağlayıcı kabulü; R10 full release:check ve hedef işletim sistemi paket/kurulum testi.
+- [ ] R10 kullanıcı incelemesi ve GitHub aktarım onayı.
+
+Ayrıntı: [R10-SEARXNG-LOCAL.md](R10-SEARXNG-LOCAL.md).
