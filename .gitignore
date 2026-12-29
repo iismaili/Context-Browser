@@ -23,3 +23,6 @@ Thumbs.db
 
 # Local Electron user data (if redirected locally)
 .user-data/
+
+# R14 local relevance reviews (may contain provider metadata)
+quality-review/

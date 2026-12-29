@@ -58,7 +58,7 @@ dar motor geliştirmesi kullanıcının açık R13 kapsamındadır.
 | Git patch kontrolü | Temiz R12 kaynak tabanında tekrar uygulanabilir |
 | Tam Vitest / TypeScript / ESLint / Prettier / production build | Bekliyor |
 | Native Electron / gerçek SearXNG kalite karşılaştırması | Bekliyor |
-| GitHub R13 aktarımı | Kullanıcı onayı bekliyor |
+| GitHub R13 aktarımı | PR #10, cc552a5; 101/101 dosya eşleşti |
 
 Yeni testler `tests/search-quality-r13.test.ts` dosyasındadır. Bunlar
 Vitest için yazıldı; bu ortamda `npm ci --offline --ignore-scripts`
