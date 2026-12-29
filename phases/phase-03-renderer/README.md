@@ -149,3 +149,10 @@ Kullanıcı kendi Docker/SearXNG kurulumuyla gerçek grafik sonuçlarını görd
 bildirdi. R12, yerel HTTP kontrolü, ortam değişkeni gerektirmeyen başlatma ve
 ayrı native canlı kabul komutlarını ekler. Mevcut arayüz ve arama sözleşmesi
 değişmez. Ayrıntı: [R12 yerel başlatma](R12-LOCAL-LAUNCH.md).
+
+## R13 — Arama kalitesi ve bağlamsal bağlantılar
+
+R12 PR #9 ile geliştirme dalına aktarıldı. R13; yerel sorgu-sözcük sıralaması,
+temkinli kaynak kimliği ve TF-IDF ortak kaynak köprülerini geliştirir.
+Arayüz, IPC ve SQLite şeması değişmez. Test yöntemi, kabul adımları ve
+sınırlar: [R13 arama kalite notu](R13-SEARCH-QUALITY.md).

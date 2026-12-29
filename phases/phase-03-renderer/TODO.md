@@ -112,6 +112,18 @@ Ayrıntı: [R10-SEARXNG-LOCAL.md](R10-SEARXNG-LOCAL.md).
 - [x] Açık opt-in canlı kabul komutu; mevcut R09 native testi kullanılır.
 - [x] Yeni 10/10 + R10 3/3 bağımsız Node testi; `release:check` bu testleri de içerir.
 - [ ] Tüm bağımlılıklarla release:check ve hedef Windows'ta gerçek başlatma/kabul (bu çalışma ortamında npm paketi önbelleği ve Docker yok).
-- [ ] Kullanıcı incelemesi ve R12 feature dalına aktarım onayı.
+- [x] Kullanıcı incelemesi ve R12 feature dalına aktarım: PR #9, `cde6c0a`.
 
 Ayrıntı: [R12-LOCAL-LAUNCH.md](R12-LOCAL-LAUNCH.md).
+
+## R13 — Arama kalitesi ve bağlamsal bağlantılar
+
+- [x] Doğrulanmış kaynaklarda sorguya göre yerel sıralama, 100 aday/20 sonuç sınırı ve temkinli URL kimliği.
+- [x] TF-IDF kümelerinde etiket desteği, eşitlikte dengeli atama ve güçlü ortak kaynak köprüleri; mevcut grafik sözleşmesi korunur.
+- [x] Haritalar arası ortak kaynak kimliğini aynı kuralla karşılaştır.
+- [x] 14/14 odaklı Node TypeScript senaryosu ve 13/13 yerel başlatma testi (ayrıntılar teknik notta).
+- [ ] Tam Vitest, typecheck, lint, format, release build ve native canlı kabul.
+- [ ] Gerçek SearXNG aday kümesinde etiketli arama kalitesi karşılaştırması.
+- [ ] R13 kullanıcı incelemesi ve feature dalına aktarım onayı.
+
+Ayrıntı: [R13-SEARCH-QUALITY.md](R13-SEARCH-QUALITY.md).
