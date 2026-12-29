@@ -124,6 +124,19 @@ Ayrıntı: [R12-LOCAL-LAUNCH.md](R12-LOCAL-LAUNCH.md).
 - [x] 14/14 odaklı Node TypeScript senaryosu ve 13/13 yerel başlatma testi (ayrıntılar teknik notta).
 - [ ] Tam Vitest, typecheck, lint, format, release build ve native canlı kabul.
 - [ ] Gerçek SearXNG aday kümesinde etiketli arama kalitesi karşılaştırması.
-- [ ] R13 kullanıcı incelemesi ve feature dalına aktarım onayı.
+- [x] R13 kullanıcı onayıyla feature dalına aktarım: PR #10, `cc552a5`; staging 101/101 eşleşti.
 
 Ayrıntı: [R13-SEARCH-QUALITY.md](R13-SEARCH-QUALITY.md).
+
+
+## R14 — Arama kalitesi değerlendirme aracı
+
+- [x] Aynı sağlayıcı havuzunda R13 yeniden sıralamasını sağlayıcı sırasıyla karşılaştıran bağımsız Node 24 QA aracı.
+- [x] Sıra bilgisi içermeyen manuel ilgi etiketleri, P@10 ve nDCG@10.
+- [x] Gerçek TF-IDF ortak kaynak ilişkileri, bütünlük ve ayrı köprü isabeti değerlendirmesi.
+- [x] Açık opt-in, sabit genel sorgular, loopback, yanıt sınırı ve Git dışı yerel inceleme dosyaları.
+- [x] 16/16 R14 Node testi, 14/14 R13 odaklı ve 13/13 yerel kurulum regresyonu.
+- [ ] Gerçek SearXNG canlı yakalama ve insan etiketleme; tam release/native kontrolü.
+- [ ] R14 kullanıcı incelemesi ve feature dalına aktarım onayı.
+
+Ayrıntı: [R14-QUALITY-REVIEW.md](R14-QUALITY-REVIEW.md).
