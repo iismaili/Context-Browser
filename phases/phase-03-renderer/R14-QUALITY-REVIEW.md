@@ -2,6 +2,8 @@
 
 29 Aralık 2026 · Hedef: `feat/renderer-context-ui` · Temel: GitHub PR #10, `cc552a5` (R13).
 
+> R15 notu: Bu belge R14 yöntemini ve teslim kanıtını tarihsel olarak korur. R15 yeni yakalamalara üçüncü sıralamayı ekler, eski puan dosyalarını okumaya devam eder. [R15 ayrıntıları](R15-CONTEXT-OPTIMIZATION.md).
+
 ## Kapsam
 
 R13 sıralamasının aynı sağlayıcı yanıtı üzerindeki etkisini ölçen bağımsız, isteğe
@@ -103,7 +105,7 @@ Ayrıca normal ürün kabulü için `npm ci`, `npm run release:check` ve
 - Gerçek SearXNG kalite puanı: henüz yok; bulutta Docker/yerel servis yok.
 - Tam Vitest/TypeScript/ESLint/Prettier/build/native Electron ve hedef Windows
   kabulü: bekliyor; bu ortamda çevrimdışı bağımlılık kurulumu başarısız oldu.
-- GitHub R14 aktarımı: ayrı kullanıcı onayı bekliyor.
+- GitHub R14 aktarımı: kullanıcı onayıyla PR #11, `9b891db`; staging ZIP 104/104 dosya eşleşti.
 
 Üç sorguluk küçük pilot, kaynak doğruluğu veya güvenilirliği garantisi vermez.
 Etiketler insan değerlendirmesidir; araç etiket körlüğünü zorlayan bir güvenlik
