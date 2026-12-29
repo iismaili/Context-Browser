@@ -388,12 +388,11 @@ export class TfIdfContextClusterer implements ContextClusterer {
     const medoidIndices = selectFurthestMedoids(vectors, targetClusterCount);
     const groups = new Map<number, number[]>();
     for (const medoid of medoidIndices) {
-      groups.set(medoid, []);
+      groups.set(medoid, [medoid]);
     }
 
     for (let docIdx = 0; docIdx < results.length; docIdx += 1) {
       if (medoidIndices.includes(docIdx)) {
-        groups.get(docIdx)?.push(docIdx);
         continue;
       }
 
@@ -404,7 +403,11 @@ export class TfIdfContextClusterer implements ContextClusterer {
       for (const medoid of medoidIndices) {
         const medoidVec = vectors[medoid] ?? new Map<string, number>();
         const score = cosineSimilarity(docVec, medoidVec);
-        if (score > bestScore) {
+        if (
+          score > bestScore ||
+          (score === bestScore &&
+            (groups.get(medoid)?.length ?? 0) < (groups.get(bestMedoid)?.length ?? 0))
+        ) {
           bestScore = score;
           bestMedoid = medoid;
         }
@@ -413,6 +416,10 @@ export class TfIdfContextClusterer implements ContextClusterer {
     }
 
     const nonEmptyGroups = [...groups.values()].filter((memberIndices) => memberIndices.length > 0);
+    const secondaryGroups =
+      results.length >= MIN_NORMAL_CONTEXT_NODES
+        ? findSecondaryMemberships(nonEmptyGroups, vectors)
+        : nonEmptyGroups.map(() => []);
     const usedLabels = new Set<string>();
 
     const nodes: MapNode[] = nonEmptyGroups.map((memberIndices, clusterIdx) => {
@@ -440,13 +447,14 @@ export class TfIdfContextClusterer implements ContextClusterer {
         .map((idx) => results[idx]?.title ?? '')
         .filter((t) => t.length > 0)
         .join(' · ');
+      const allMembers = [...memberIndices, ...(secondaryGroups[clusterIdx] ?? [])];
       const description = cleanPlainText(
-        `${memberIndices.length} kaynak: ${sampleTitles}`,
+        `${allMembers.length} kaynak: ${sampleTitles}`,
         MAX_NODE_DESCRIPTION_LENGTH,
       );
 
       const resultIds: Id[] = [];
-      for (const idx of memberIndices) {
+      for (const idx of allMembers) {
         const source = results[idx];
         if (source) {
           resultIds.push(source.id);
@@ -469,6 +477,73 @@ export class TfIdfContextClusterer implements ContextClusterer {
   public testConnection(): Promise<{ status: ConnectionStatus; latencyMs: number }> {
     return Promise.resolve({ status: 'ok', latencyMs: 1 });
   }
+}
+
+// Build evidence-based bridges using only original group members, never a propagated bridge.
+const MIN_BRIDGE_SIMILARITY = 0.35;
+const MIN_PRIMARY_SIMILARITY = 0.3;
+const MIN_RELATIVE_BRIDGE_SIMILARITY = 0.7;
+
+function hasSharedTerms(a: SparseVector, b: SparseVector): boolean {
+  let shared = 0;
+  for (const term of a.keys()) {
+    // Bigrams cannot count as a second independent piece of lexical evidence.
+    if (!term.includes('_') && b.has(term) && ++shared >= 2) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findSecondaryMemberships(
+  primaryGroups: readonly number[][],
+  vectors: readonly SparseVector[],
+): number[][] {
+  const secondary = primaryGroups.map((): number[] => []);
+  const affinity = (sourceIndex: number, members: readonly number[]): number => {
+    const source = vectors[sourceIndex];
+    if (!source) {
+      return 0;
+    }
+    let best = 0;
+    for (const member of members) {
+      const target = vectors[member];
+      if (member !== sourceIndex && target && hasSharedTerms(source, target)) {
+        best = Math.max(best, cosineSimilarity(source, target));
+      }
+    }
+    return best;
+  };
+
+  primaryGroups.forEach((primary, primaryIndex) => {
+    for (const sourceIndex of primary) {
+      // A singleton is its own representative; require particularly strong secondary evidence.
+      const primaryScore = primary.length === 1 ? 1 : affinity(sourceIndex, primary);
+      if (primaryScore < MIN_PRIMARY_SIMILARITY) {
+        continue;
+      }
+      let bestGroup = -1;
+      let bestScore = 0;
+      primaryGroups.forEach((candidate, candidateIndex) => {
+        if (candidateIndex === primaryIndex) {
+          return;
+        }
+        const score = affinity(sourceIndex, candidate);
+        if (
+          score >= MIN_BRIDGE_SIMILARITY &&
+          score >= primaryScore * MIN_RELATIVE_BRIDGE_SIMILARITY &&
+          score > bestScore
+        ) {
+          bestScore = score;
+          bestGroup = candidateIndex;
+        }
+      });
+      if (bestGroup !== -1) {
+        secondary[bestGroup]?.push(sourceIndex);
+      }
+    }
+  });
+  return secondary;
 }
 
 function selectFurthestMedoids(vectors: readonly SparseVector[], k: number): number[] {
@@ -519,6 +594,7 @@ function extractDistinctiveClusterTerms(
   maxTerms: number,
 ): string[] {
   const aggregate = new Map<string, number>();
+  const support = new Map<string, number>();
   for (const idx of memberIndices) {
     const vec = vectors[idx];
     if (!vec) {
@@ -526,10 +602,16 @@ function extractDistinctiveClusterTerms(
     }
     for (const [term, weight] of vec.entries()) {
       aggregate.set(term, (aggregate.get(term) ?? 0) + weight);
+      support.set(term, (support.get(term) ?? 0) + 1);
     }
   }
 
-  const ranked = [...aggregate.entries()].sort((a, b) => b[1] - a[1]);
+  const ranked = [...aggregate.entries()]
+    .map(([term, weight]): [string, number] => [
+      term,
+      weight * (0.5 + 0.5 * ((support.get(term) ?? 0) / memberIndices.length)),
+    ])
+    .sort((a, b) => b[1] - a[1]);
   const chosen: string[] = [];
 
   for (const [term] of ranked) {
