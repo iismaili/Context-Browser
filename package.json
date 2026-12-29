@@ -28,7 +28,9 @@
     "check:searxng": "node scripts/searxng-local.mjs check",
     "start:searxng": "node scripts/searxng-local.mjs start",
     "test:searxng": "node scripts/searxng-local.mjs accept",
-    "test:local-setup": "node --test scripts/test-init-searxng.mjs scripts/test-searxng-local.mjs"
+    "test:local-setup": "node --test scripts/test-init-searxng.mjs scripts/test-searxng-local.mjs",
+    "quality:search": "node scripts/search-quality.mjs",
+    "test:search-quality": "node --test scripts/test-search-quality.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
