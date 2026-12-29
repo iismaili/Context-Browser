@@ -142,3 +142,10 @@ R07 grafik öncelikli ekranı korunarak adres/sorgu alanı sekmelerin altındaki
 ## R09 — Canlı sağlayıcı kabul hazırlığı (25 Aralık 2026)
 
 R08 PR #5 ile feature dalına aktarıldı. Canlı sağlayıcı kabulü için ayrı, opt-in native test komutu ve tek istek doğrulayan loopback fixture eklendi. Veri/anahtar sınırları, komutlar ve kalan kapılar: [R09 kabul notu](R09-PROVIDER-ACCEPTANCE.md).
+
+## R11/R12 — Canlı arama ve yerel başlatma
+
+Kullanıcı kendi Docker/SearXNG kurulumuyla gerçek grafik sonuçlarını gördüğünü
+bildirdi. R12, yerel HTTP kontrolü, ortam değişkeni gerektirmeyen başlatma ve
+ayrı native canlı kabul komutlarını ekler. Mevcut arayüz ve arama sözleşmesi
+değişmez. Ayrıntı: [R12 yerel başlatma](R12-LOCAL-LAUNCH.md).
