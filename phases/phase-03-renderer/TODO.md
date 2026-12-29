@@ -137,6 +137,18 @@ Ayrıntı: [R13-SEARCH-QUALITY.md](R13-SEARCH-QUALITY.md).
 - [x] Açık opt-in, sabit genel sorgular, loopback, yanıt sınırı ve Git dışı yerel inceleme dosyaları.
 - [x] 16/16 R14 Node testi, 14/14 R13 odaklı ve 13/13 yerel kurulum regresyonu.
 - [ ] Gerçek SearXNG canlı yakalama ve insan etiketleme; tam release/native kontrolü.
-- [ ] R14 kullanıcı incelemesi ve feature dalına aktarım onayı.
+- [x] R14 kullanıcı onayıyla feature dalına aktarım: PR #11, `9b891db`; staging 104/104 eşleşti.
 
 Ayrıntı: [R14-QUALITY-REVIEW.md](R14-QUALITY-REVIEW.md).
+
+
+## R15 — Sıralama ve bağlam optimizasyonu
+
+- [x] Tam sözcük önceliği, kısıtlı Türkçe ek ve şapka varyantı kanıtı, birleşik alan kapsaması; R13 karşılaştırma seçeneği.
+- [x] TF-IDF bağlamlarda gerçek kelime çiftleri, CTA gürültüsü dışlama, tek hesaplanan simetrik çift kanıtı ve benzersiz son etiket.
+- [x] R14 ölçüm aracında şema 2 ile aynı havuzda sağlayıcı/R13/R15; eski şema 1 puanlama korunur.
+- [x] 13 R15 + 14 R13 odaklı TypeScript, 19 QA ve 13 yerel kurulum Node testi; toplam 59/59.
+- [ ] Gerçek SearXNG insan etiketli kalite karşılaştırması, tam release ve Windows native kabul.
+- [ ] R15 kullanıcı incelemesi ve feature dalına aktarım onayı.
+
+Ayrıntı: [R15-CONTEXT-OPTIMIZATION.md](R15-CONTEXT-OPTIMIZATION.md).

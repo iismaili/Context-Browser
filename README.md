@@ -41,9 +41,10 @@ npm run dev
 | `npm run format:check` | Prettier biçim kontrolünü çalıştırır. |
 | `npm test` | Vitest birim ve güvenlik testlerini çalıştırır. |
 | `npm run quality:search -- demo` | R14 sentetik kalite ölçümünü çalıştırır (Node 24). |
+| `npm run quality:search -- demo-r15` | R13/R15 Türkçe ek varyantı sentetik karşılaştırması (Node 24). |
 | `npm run test:search-quality` | R14 bağımsız kalite değerlendirme testlerini çalıştırır (Node 24). |
 
-Renderer geliştirme dalı R14 canlı kalite pilotu ve yerel kullanım: [R14 kalite incelemesi](phases/phase-03-renderer/R14-QUALITY-REVIEW.md).
+Renderer geliştirme dalı: [R14 kalite incelemesi](phases/phase-03-renderer/R14-QUALITY-REVIEW.md), [R15 sıralama ve bağlam optimizasyonu](phases/phase-03-renderer/R15-CONTEXT-OPTIMIZATION.md).
 
 ## Klavye Kısayolları
 

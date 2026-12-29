@@ -155,11 +155,12 @@ async function graphStats(engine, query, sources) {
   };
 }
 
-/** Capture one candidate set, then replay it twice. No source-page fetching. */
+/** Capture one candidate set, then replay provider order, frozen R13 and current R15. */
 export async function compareCandidates(query, candidates, engine = undefined) {
   engine ??= await loadEngine();
   const baseline = engine.normalize(candidates, 20);
-  const reranked = engine.normalize(candidates, 20, query);
+  const r13 = engine.normalize(candidates, 20, query, 'r13');
+  const reranked = engine.normalize(candidates, 20, query, 'r15');
   const pool = new Map();
   const ranks = (sources) => sources.slice(0, K).map((source) => {
     const id = docId(engine.identity(source.url));
@@ -176,25 +177,26 @@ export async function compareCandidates(query, candidates, engine = undefined) {
     return id;
   });
   const providerOrder = ranks(baseline);
-  const r13Order = ranks(reranked);
+  const r13Order = ranks(r13);
+  const r15Order = ranks(reranked);
   const documents = [...pool.values()].sort((a, b) => a.id.localeCompare(b.id));
   for (const item of documents) {
     item.variants.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   }
-  return { documents, providerOrder, r13Order, ...(await graphStats(engine, query, reranked)) };
+  return { documents, providerOrder, r13Order, r15Order, ...(await graphStats(engine, query, reranked)) };
 }
 
 export async function captureLive(collect = fetchLocalCandidates) {
   const engine = await loadEngine();
   const session = randomUUID();
-  const review = { schema: 1, session, mode: 'live', cases: [] };
-  const comparison = { schema: 1, session, mode: 'live', cases: [] };
+  const review = { schema: 2, session, mode: 'live', cases: [] };
+  const comparison = { schema: 2, session, mode: 'live', cases: [] };
   for (const [index, query] of LIVE_QUERIES.entries()) {
-    const { documents, providerOrder, r13Order, graph, bridges } =
+    const { documents, providerOrder, r13Order, r15Order, graph, bridges } =
       await compareCandidates(query, await collect(query), engine);
     const id = 'q' + (index + 1);
     review.cases.push({ id, query, documents, bridges });
-    comparison.cases.push({ id, query, providerOrder, r13Order, graph, bridgeIds: bridges.map((bridge) => bridge.id) });
+    comparison.cases.push({ id, query, providerOrder, r13Order, r15Order, graph, bridgeIds: bridges.map((bridge) => bridge.id) });
   }
   return { review, comparison };
 }
@@ -221,18 +223,19 @@ function mean(values) {
 
 /** Grade each pooled identity exactly once; incomplete or inconsistent evaluations fail closed. */
 export function scoreReview(review, comparison) {
-  check(review?.schema === 1 && comparison?.schema === 1 &&
+  check([1, 2].includes(review?.schema) && comparison?.schema === review.schema &&
     typeof review.session === 'string' && review.session === comparison.session &&
     ['fixture', 'live'].includes(review.mode) && review.mode === comparison.mode &&
     Array.isArray(review.cases) && Array.isArray(comparison.cases) &&
     review.cases.length > 0 && review.cases.length <= 3 &&
     review.cases.length === comparison.cases.length);
+  const hasR15 = review.schema === 2;
   const seenCases = new Set();
   const perQuery = review.cases.map((item, index) => {
     const other = comparison.cases[index];
     check(item && other && typeof item.id === 'string' && item.id === other.id &&
       !seenCases.has(item.id) && typeof item.query === 'string' && item.query === other.query &&
-      Array.isArray(item.documents) && item.documents.length <= K * 2);
+      Array.isArray(item.documents) && item.documents.length <= K * (hasR15 ? 3 : 2));
     seenCases.add(item.id);
     const grades = new Map();
     for (const doc of item.documents) {
@@ -243,7 +246,9 @@ export function scoreReview(review, comparison) {
       grades.set(doc.id, doc.grade);
     }
     const used = new Set();
-    for (const rank of [other.providerOrder, other.r13Order]) {
+    const rankings = [other.providerOrder, other.r13Order];
+    if (hasR15) rankings.push(other.r15Order);
+    for (const rank of rankings) {
       check(Array.isArray(rank) && rank.length <= K && new Set(rank).size === rank.length &&
         rank.every((id) => grades.has(id)));
       for (const id of rank) used.add(id);
@@ -267,6 +272,7 @@ export function scoreReview(review, comparison) {
       poolSize: grades.size,
       provider: metric(other.providerOrder, grades),
       r13: metric(other.r13Order, grades),
+      ...(hasR15 ? { r15: metric(other.r15Order, grades) } : {}),
       reviewedBridges: item.bridges.length,
       validBridges,
       bridgePrecision: item.bridges.length ? validBridges / item.bridges.length : null,
@@ -281,6 +287,7 @@ export function scoreReview(review, comparison) {
   return {
     mode: review.mode, queries: perQuery.length, provider: aggregate('provider'),
     r13: aggregate('r13'),
+    ...(hasR15 ? { r15: aggregate('r15'), graphVersion: 'r15' } : {}),
     bridges: {
       reviewed: reviewedBridges, valid: validBridges,
       precision: reviewedBridges ? validBridges / reviewedBridges : null,
@@ -323,16 +330,46 @@ export async function runDemo() {
     url: `https://example.com/doc/${index}`,
     snippet: '',
   }));
-  const { documents, providerOrder, r13Order, graph, bridges } = await compareCandidates(query, rows);
+  const { documents, providerOrder, r13Order, r15Order, graph, bridges } = await compareCandidates(query, rows);
   for (const doc of documents) {
     doc.grade = Number(new URL(doc.variants[0].displayUrl).pathname.split('/').at(-1)) < 5 ? 0 : 2;
   }
   if (bridges.length !== 0) throw new Error('R14_UNEXPECTED_DEMO_BRIDGES');
-  const base = { schema: 1, session: 'synthetic-demo', mode: 'fixture' };
+  const base = { schema: 2, session: 'synthetic-demo', mode: 'fixture' };
   return {
     ...scoreReview(
       { ...base, cases: [{ id: 'q1', query, documents, bridges }] },
-      { ...base, cases: [{ id: 'q1', query, providerOrder, r13Order, bridgeIds: [] }] },
+      { ...base, cases: [{ id: 'q1', query, providerOrder, r13Order, r15Order, bridgeIds: [] }] },
+    ),
+    graph,
+  };
+}
+
+export async function runOptimizationDemo() {
+  const query = 'enerji';
+  const titles = [
+    ...Array.from({ length: 10 }, (_, index) => `spor${index}`),
+    'Enerjide depolama',
+    'Enerjiden elektrik üretimi',
+    'Enerjiler ve kaynaklar',
+  ];
+  const rows = titles.map((title, index) => ({
+    title,
+    url: `https://example.com/r15/${index}`,
+    snippet: '',
+  }));
+  const { documents, providerOrder, r13Order, r15Order, graph, bridges } =
+    await compareCandidates(query, rows);
+  for (const doc of documents) {
+    doc.grade = Number(new URL(doc.variants[0].displayUrl).pathname.split('/').at(-1)) >= 10 ? 2 : 0;
+  }
+  // This fixture demonstrates ranking only; graph bridge labels remain human-only in live mode.
+  if (bridges.length !== 0) throw new Error('R15_UNEXPECTED_DEMO_BRIDGES');
+  const base = { schema: 2, session: 'synthetic-r15', mode: 'fixture' };
+  return {
+    ...scoreReview(
+      { ...base, cases: [{ id: 'q1', query, documents, bridges }] },
+      { ...base, cases: [{ id: 'q1', query, providerOrder, r13Order, r15Order, bridgeIds: [] }] },
     ),
     graph,
   };
@@ -341,6 +378,10 @@ export async function runDemo() {
 export async function main(args) {
   if (args.length === 1 && args[0] === 'demo') {
     console.log(JSON.stringify(await runDemo(), null, 2));
+    return 0;
+  }
+  if (args.length === 1 && args[0] === 'demo-r15') {
+    console.log(JSON.stringify(await runOptimizationDemo(), null, 2));
     return 0;
   }
   if (args.length === 2 && args[0] === 'capture' && args[1] === '--live') {
@@ -353,13 +394,13 @@ export async function main(args) {
     console.log(JSON.stringify(await scoreDirectory(path.resolve(args[1])), null, 2));
     return 0;
   }
-  console.error('R14_USAGE: demo | capture --live | score <session-directory>');
+  console.error('R14_USAGE: demo | demo-r15 | capture --live | score <session-directory>');
   return 2;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => { process.exitCode = code; }).catch((error) => {
-    const code = error instanceof Error && /^R14_[A-Z0-9_]+$/.test(error.message)
+    const code = error instanceof Error && /^R(?:14|15)_[A-Z0-9_]+$/.test(error.message)
       ? error.message : 'R14_FAILED';
     console.error(code);
     process.exitCode = 1;

@@ -9,7 +9,7 @@ import {
 } from '../../shared/context-contracts';
 import { createLogger } from '../../shared/logger';
 import { isAllowedNavigationUrl } from '../browser/url';
-import { createSourceScorer, sourceIdentityKey } from './source-quality';
+import { createR13SourceScorer, createSourceScorer, sourceIdentityKey } from './source-quality';
 
 const logger = createLogger('search-providers');
 
@@ -53,12 +53,13 @@ export function normalizeProviderResults(
   items: readonly RawProviderResultItem[],
   maxResults = MAX_SEARCH_RESULTS,
   query = '',
+  rankingVersion: 'r13' | 'r15' = 'r15',
 ): Source[] {
   const cap = Math.min(
     MAX_SEARCH_RESULTS,
     Math.max(1, Number.isFinite(maxResults) ? Math.floor(maxResults) : MAX_SEARCH_RESULTS),
   );
-  const score = createSourceScorer(query);
+  const score = rankingVersion === 'r13' ? createR13SourceScorer(query) : createSourceScorer(query);
   const byIdentity = new Map<string, { source: Source; relevance: number; rank: number }>();
 
   for (const [rank, item] of items.slice(0, MAX_RANKING_CANDIDATES).entries()) {

@@ -257,3 +257,42 @@ test('no implicit network capture without the explicit --live flag', async () =>
   assert.equal(await main(['capture']), 2);
   assert.equal(await main([]), 2);
 });
+
+test('R15 captures schema 2 with three separate orderings, never ranking fields in review', async () => {
+  const result = await captureLive(async (query) => [
+    { title: query, url: 'https://example.com/a', snippet: '' },
+  ]);
+  assert.equal(result.review.schema, 2);
+  assert.equal(result.comparison.schema, 2);
+  for (const item of result.review.cases) {
+    assert.ok(!('providerOrder' in item) && !('r13Order' in item) && !('r15Order' in item));
+    item.documents.forEach((document) => { document.grade = 2; });
+  }
+  const score = scoreReview(result.review, result.comparison);
+  assert.equal(score.r13.ndcgAt10, 1);
+  assert.equal(score.r15.ndcgAt10, 1);
+  assert.equal(score.graphVersion, 'r15');
+});
+
+test('schema 2 requires all three rank lists and judgments; legacy schema 1 remains readable', () => {
+  const legacy = example();
+  assert.ok(!('r15' in scoreReview(legacy.review, legacy.comparison)));
+  const value = example();
+  value.review.schema = value.comparison.schema = 2;
+  assert.throws(() => scoreReview(value.review, value.comparison), /R14_INVALID_REVIEW/);
+  value.comparison.cases[0].r15Order = [doc(2), doc(1), doc(0)];
+  const score = scoreReview(value.review, value.comparison);
+  assert.ok(score.r15.ndcgAt10 < score.r13.ndcgAt10);
+  value.comparison.cases[0].r15Order = [doc(99)];
+  assert.throws(() => scoreReview(value.review, value.comparison), /R14_INVALID_REVIEW/);
+});
+
+test('R15 synthetic suffix demo compares the unchanged R13 with actual R15 production scorer', async () => {
+  const { runOptimizationDemo } = await import('./search-quality.mjs');
+  const score = await runOptimizationDemo();
+  assert.equal(score.mode, 'fixture');
+  assert.equal(score.r13.precisionAt10, 0);
+  assert.equal(score.r15.precisionAt10, 0.3);
+  assert.equal(score.r15.ndcgAt10, 1);
+  assert.equal(score.graph.covered, 13);
+});
