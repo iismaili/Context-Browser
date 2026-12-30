@@ -70,11 +70,14 @@ export interface SearchRequestScope {
 
 export interface SearchRunRequest extends SearchRequestScope {
   query: string;
+  /** Search again instead of answering from the cache. */
+  fresh?: boolean;
 }
 
 export interface SearchDeriveRequest extends SearchRequestScope {
   mapId: Id;
   nodeId: Id;
+  fresh?: boolean;
 }
 
 export type SearchCancelRequest = SearchRequestScope;
@@ -232,8 +235,10 @@ export function validateTabOrEntityId(raw: unknown): ValidationResult<Id> {
   return { ok: true, value: raw };
 }
 
+const isFreshFlag = (value: unknown): boolean => value === undefined || typeof value === 'boolean';
+
 export function validateSearchRunRequest(payload: unknown): ValidationResult<SearchRunRequest> {
-  if (!isPlainObject(payload) || !hasOnlyKeys(payload, ['requestId', 'tabId', 'query'])) {
+  if (!isPlainObject(payload) || !hasOnlyKeys(payload, ['requestId', 'tabId', 'query', 'fresh'])) {
     return { ok: false, message: 'Geçersiz arama isteği.' };
   }
   const reqId = validateEntityId(payload['requestId'], 'İstek kimliği');
@@ -244,6 +249,7 @@ export function validateSearchRunRequest(payload: unknown): ValidationResult<Sea
   if (!tabId.ok) {
     return tabId;
   }
+  if (!isFreshFlag(payload['fresh'])) return { ok: false, message: 'Geçersiz arama isteği.' };
   const query = normalizeSearchQuery(payload['query']);
   if (!query.ok) {
     return query;
@@ -254,6 +260,7 @@ export function validateSearchRunRequest(payload: unknown): ValidationResult<Sea
       requestId: reqId.value,
       tabId: tabId.value,
       query: query.value,
+      ...(payload['fresh'] ? { fresh: true } : {}),
     },
   };
 }
@@ -261,7 +268,10 @@ export function validateSearchRunRequest(payload: unknown): ValidationResult<Sea
 export function validateSearchDeriveRequest(
   payload: unknown,
 ): ValidationResult<SearchDeriveRequest> {
-  if (!isPlainObject(payload) || !hasOnlyKeys(payload, ['requestId', 'tabId', 'mapId', 'nodeId'])) {
+  if (
+    !isPlainObject(payload) ||
+    !hasOnlyKeys(payload, ['requestId', 'tabId', 'mapId', 'nodeId', 'fresh'])
+  ) {
     return { ok: false, message: 'Geçersiz türetilmiş arama isteği.' };
   }
   const reqId = validateEntityId(payload['requestId'], 'İstek kimliği');
@@ -272,6 +282,8 @@ export function validateSearchDeriveRequest(
   if (!tabId.ok) {
     return tabId;
   }
+  if (!isFreshFlag(payload['fresh']))
+    return { ok: false, message: 'Geçersiz türetilmiş arama isteği.' };
   const mapId = validateEntityId(payload['mapId'], 'Harita kimliği');
   if (!mapId.ok) {
     return mapId;
@@ -287,6 +299,7 @@ export function validateSearchDeriveRequest(
       tabId: tabId.value,
       mapId: mapId.value,
       nodeId: nodeId.value,
+      ...(payload['fresh'] ? { fresh: true } : {}),
     },
   };
 }

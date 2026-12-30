@@ -325,7 +325,7 @@ describe('R03 exploration session', () => {
     expect(await workspace.openSource(map.id, source.id)).toBe('invalid');
     workspace.setSourceFilter(map.id, '');
     expect(await workspace.openSource(map.id, source.id)).toBe('opened');
-    expect(openSource).toHaveBeenCalledExactlyOnceWith(new URL(source.url).toString());
+    expect(openSource).toHaveBeenCalledExactlyOnceWith(new URL(source.url).toString(), false);
     source.url = 'javascript:alert(1)'; // defend again even if a map is accidentally mutated
     expect(await workspace.openSource(map.id, source.id)).toBe('invalid');
     expect(openSource).toHaveBeenCalledTimes(1);

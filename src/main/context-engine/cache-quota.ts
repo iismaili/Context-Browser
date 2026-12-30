@@ -125,6 +125,11 @@ export class QueryCache {
     });
   }
 
+  /** Remove every stored answer to a query. */
+  public forgetQuery(query: string): void {
+    for (const [key, record] of this.store) if (record.map.query === query) this.store.delete(key);
+  }
+
   public clear(): void {
     this.store.clear();
   }

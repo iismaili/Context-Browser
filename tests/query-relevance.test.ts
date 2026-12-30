@@ -1,0 +1,115 @@
+import { describe, expect, it, vi } from 'vitest';
+import { SearxngSearchProvider, type FetchLike } from '../src/main/context-engine';
+import {
+  mentionsQuery,
+  planQuery,
+  queryTerms,
+  rankByRelevance,
+} from '../src/main/context-engine/query-relevance';
+
+describe('Turkish query planning', () => {
+  it('separates an inflected name with or without an apostrophe', () => {
+    for (const query of ['bartında ne yenir', "Bartın'da ne yenir"]) {
+      const plan = planQuery(query);
+      expect(plan.subject).toBe('bartin');
+      expect(plan.queries).toEqual(["Bartın'da ne yenir", 'Bartın yöresel yemekler']);
+    }
+    expect(planQuery('izmirde gezilecek yerler').queries).toEqual([
+      "İzmir'de gezilecek yerler",
+      'İzmir gezilecek yerler',
+    ]);
+  });
+
+  it('sends other queries unchanged', () => {
+    for (const query of ['jaguar', 'nerede ne yenir', 'react context api', 'panda belgeseli'])
+      expect(planQuery(query)).toMatchObject({ queries: [query], subject: null });
+  });
+});
+
+describe('result relevance', () => {
+  const plan = planQuery('bartında ne yenir');
+  const item = (title: string, url = 'https://a.test/') => ({ title, url, snippet: '' });
+
+  it('drops results without the subject and ranks topical ones first', () => {
+    const ranked = rankByRelevance(plan, [
+      item('Kena: Scars of Kosmora'),
+      item('Bartın Üniversitesi'),
+      item('Sahurda Ne Yenir'),
+      item('BARTIN Yöresel Yemekleri'),
+      item('Rehber', 'https://a.test/bart%C4%B1n-gezi'),
+    ]);
+    expect(ranked.map((r) => r.title)).toEqual([
+      'BARTIN Yöresel Yemekleri',
+      'Bartın Üniversitesi',
+      'Rehber',
+    ]);
+  });
+
+  it('keeps everything when too few results confirm the subject', () => {
+    expect(rankByRelevance(plan, [item('A'), item('Bartın')]).map((r) => r.title)).toEqual([
+      'Bartın',
+      'A',
+    ]);
+  });
+
+  it('survives one failed wording and reports a total failure', async () => {
+    const reply = () =>
+      new Response(JSON.stringify({ results: [{ title: 'Bartın', url: 'https://a.test/' }] }));
+    const partial: FetchLike = vi.fn((input: string | URL) =>
+      Promise.resolve(
+        new URL(input.toString()).searchParams.get('q')?.includes('yemekler')
+          ? new Response(null, { status: 500 })
+          : reply(),
+      ),
+    );
+    const getBaseUrl = () => 'https://searx.example.org';
+    const provider = new SearxngSearchProvider({ getBaseUrl, fetchImpl: partial });
+    await expect(provider.search('bartında ne yenir')).resolves.toHaveLength(1);
+    expect(partial).toHaveBeenCalledTimes(2);
+    const down = new SearxngSearchProvider({
+      getBaseUrl,
+      fetchImpl: () => Promise.resolve(new Response(null, { status: 500 })),
+    });
+    await expect(down.search('bartında ne yenir')).rejects.toMatchObject({ retryable: true });
+  });
+});
+
+describe('queries without a named subject', () => {
+  const item = (title: string) => ({ title, url: 'https://a.test/', snippet: '' });
+  const titles = (query: string, items: string[]) =>
+    rankByRelevance(planQuery(query), items.map(item)).map((entry) => entry.title);
+
+  it('ignores generic words and years', () => {
+    expect(queryTerms('en iyi kulaklık 2026')).toEqual(['kulak']);
+    expect(queryTerms('atatürk kimdir')).toEqual(['atatu']);
+  });
+
+  it('drops pages that share only a generic word', () => {
+    const good = Array.from({ length: 8 }, (_, i) => `Kulaklık önerileri ${i}`);
+    expect(titles('en iyi kulaklık 2026', ['İYİ Parti', ...good, 'Daha İyi'])).toEqual(good);
+    // Too little evidence: the wording may simply differ, so nothing is hidden.
+    expect(titles('en iyi kulaklık', ['İYİ Parti', 'Kulaklık'])).toHaveLength(2);
+  });
+
+  it('ranks pages that cover more of the query first', () => {
+    expect(
+      titles('python listeye eleman ekleme', [
+        'Welcome to Python.org',
+        'Emlakjet',
+        'Python Liste İşlemleri: Ekleme',
+        "Python'da Listeye Eleman Ekleme",
+      ]),
+    ).toEqual([
+      "Python'da Listeye Eleman Ekleme",
+      'Python Liste İşlemleri: Ekleme',
+      'Welcome to Python.org',
+      'Emlakjet',
+    ]);
+  });
+
+  it('recognises results that have nothing to do with the query', () => {
+    expect(mentionsQuery('asdkjhqwe zzxxq', [item('ZOAA'), item('Börze topic')])).toBe(false);
+    expect(mentionsQuery('jaguar', [item('Jaguar Cars')])).toBe(true);
+    expect(mentionsQuery('en iyi', [item('Başka')])).toBe(true);
+  });
+});

@@ -23,6 +23,7 @@ import {
   type SearchDeriveRequest,
   type SearchProviderId,
   type SearchRunRequest,
+  type Source,
   type TestConnectionRequest,
 } from '../../shared/context-contracts';
 import { createLogger } from '../../shared/logger';
@@ -44,6 +45,8 @@ export interface ContextEngineOptions {
   resolveStoredMap?: (mapId: Id) => Promise<ContextMap | null> | ContextMap | null;
   listStoredMaps?: () => Promise<readonly ContextMap[]> | readonly ContextMap[];
   maxKnownMaps?: number;
+  /** Apply the user's site preferences to fresh results. */
+  arrangeResults?: (results: Source[]) => Source[];
 }
 
 function defaultIdGenerator(prefix: string): Id {
@@ -67,6 +70,7 @@ export class ContextEngine implements ContextSearchEngineApi {
   private readonly listStoredMaps:
     (() => Promise<readonly ContextMap[]> | readonly ContextMap[]) | undefined;
 
+  private readonly arrange: (results: Source[]) => Source[];
   private readonly maxKnownMaps: number;
   private readonly mapsById = new Map<Id, ContextMap>();
   private readonly inFlightRequests = new Map<string, AbortController>();
@@ -81,6 +85,7 @@ export class ContextEngine implements ContextSearchEngineApi {
     this.idGenerator = options.idGenerator ?? defaultIdGenerator;
     this.resolveStoredMap = options.resolveStoredMap;
     this.listStoredMaps = options.listStoredMaps;
+    this.arrange = options.arrangeResults ?? ((results) => results);
     this.maxKnownMaps = Math.max(1, options.maxKnownMaps ?? 500);
   }
 
@@ -120,6 +125,17 @@ export class ContextEngine implements ContextSearchEngineApi {
     return [...combined.values()];
   }
 
+  /** Drop one map, or all of them, from memory. Stored copies belong to the history store. */
+  public forget(map: ContextMap | null): void {
+    if (!map) {
+      this.mapsById.clear();
+      this.cache.clear();
+      return;
+    }
+    this.mapsById.delete(map.id);
+    this.cache.forgetQuery(map.query);
+  }
+
   public cancelAll(): void {
     for (const controller of this.inFlightRequests.values()) controller.abort();
     this.inFlightRequests.clear();
@@ -145,6 +161,7 @@ export class ContextEngine implements ContextSearchEngineApi {
 
     return this.executeSearchFlow(validated.value.requestId, validated.value.tabId, {
       query: validated.value.query,
+      fresh: validated.value.fresh === true,
     });
   }
 
@@ -154,7 +171,7 @@ export class ContextEngine implements ContextSearchEngineApi {
       return this.failOutcome('INVALID_INPUT', validated.message, false);
     }
 
-    const { requestId, tabId, mapId, nodeId } = validated.value;
+    const { requestId, tabId, mapId, nodeId, fresh } = validated.value;
     const parentMap = await this.getMap(mapId);
     if (!parentMap) {
       return this.failOutcome('NOT_FOUND', 'Kaynak bağlam haritası bulunamadı.', false);
@@ -167,6 +184,7 @@ export class ContextEngine implements ContextSearchEngineApi {
 
     return this.executeSearchFlow(requestId, tabId, {
       query: parentNode.subquery,
+      fresh: fresh === true,
       parentContext: {
         parentMapId: parentMap.id,
         parentNodeId: parentNode.id,
@@ -315,11 +333,12 @@ export class ContextEngine implements ContextSearchEngineApi {
     tabId: Id,
     params: {
       query: string;
+      fresh?: boolean;
       parentContext?: { parentMapId: Id; parentNodeId: Id };
     },
   ): Promise<Outcome<ContextMap>> {
     const cacheKey = buildQueryCacheKey(params.query, params.parentContext);
-    const cachedHit = this.cache.get(cacheKey);
+    const cachedHit = params.fresh ? null : this.cache.get(cacheKey);
     if (cachedHit) {
       this.registerMap(cachedHit);
       return { ok: true, data: cachedHit };
@@ -349,9 +368,10 @@ export class ContextEngine implements ContextSearchEngineApi {
     this.inFlightRequests.set(inFlightKey, controller);
 
     try {
-      const results = await this.searchProviders.search(params.query, {
+      const found = await this.searchProviders.search(params.query, {
         signal: controller.signal,
       });
+      const results = this.arrange(found);
 
       if (controller.signal.aborted) {
         return this.failOutcome('CANCELLED', 'Arama isteği iptal edildi.', false);

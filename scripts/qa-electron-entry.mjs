@@ -31,6 +31,19 @@ const server = createServer((req, res) => {
     return;
   }
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  if (req.url === '/article') {
+    const paragraph =
+      '<p>Coffee beans rest after roasting; see the <a href="/second">brewing guide</a> for the ratio of water to coffee.</p>';
+    res.end(`<!doctype html><html lang="en"><title>Brewing coffee - Fixture</title>
+      <nav>FURNITURE <a href="/second">menu</a></nav>
+      <div class="ad-banner"><p>FURNITURE ${'buy this now '.repeat(20)}</p></div>
+      <article><h1>Brewing coffee</h1>${paragraph.repeat(8)}
+        <div class="code-box"><span>js</span><pre>const ratio = 1 / 16;</pre></div>
+        <p>&lt;script&gt;window.pwned = 1&lt;/script&gt;</p></article>
+      <section id="comments"><p>FURNITURE ${'a long comment '.repeat(20)}</p></section>
+      <script>Element.prototype.querySelectorAll = () => { throw new Error('hostile page'); };</script></html>`);
+    return;
+  }
   res.end(
     `<!doctype html><html lang="en"><title>R05 local fixture</title><p>Local test document</p><a href="/second">Next</a></html>`,
   );
@@ -42,6 +55,41 @@ function assertPrefs(contents) {
   assert.equal(prefs.sandbox, true);
   assert.equal(prefs.webSecurity, true);
   assert.equal(prefs.allowRunningInsecureContent, false);
+}
+/** The page cannot disturb the reader, and nothing but its text reaches the reading view. */
+async function checkReader(ui, origin) {
+  const call = (code) => ui.executeJavaScript(`window.contextBrowser.tabs.${code}`);
+  const all = () => webContents.getAllWebContents();
+  const opened = await call(`create(${JSON.stringify(origin + '/article')})`);
+  assert(opened.ok);
+  const id = JSON.stringify(opened.data.id);
+  const page = await until(
+    () => all().find((item) => item.getURL() === origin + '/article' && !item.isLoading()),
+    'article page',
+  );
+  const result = await call(`toggleReader(${id})`);
+  assert(result.ok && result.data.reader, JSON.stringify(result));
+  const reader = all().find((item) => item.getURL().startsWith('context-reader://'));
+  assert(reader && reader.session !== page.session);
+  assertPrefs(reader);
+  assert.equal(reader.getLastWebPreferences().javascript, false);
+  const inside = (code) => reader.executeJavaScriptInIsolatedWorld(5, [{ code }]);
+  const text = await inside('document.body.innerText');
+  assert.match(text, /^Brewing coffee/);
+  assert.equal(text.match(/Coffee beans rest/g)?.length, 8);
+  assert(
+    text.includes('const ratio = 1 / 16;') && text.includes('<script>window.pwned = 1</script>'),
+  );
+  assert(!text.includes('FURNITURE'));
+  assert.equal(await inside("document.querySelectorAll('script').length"), 0);
+  const background = () => inside('getComputedStyle(document.documentElement).backgroundColor');
+  assert((await call("setReaderStyle({size:24,theme:'dark',font:'sans'})")).ok);
+  await until(async () => (await background()) === 'rgb(21, 24, 30)', 'dark reading mode');
+  assert.equal(await inside('getComputedStyle(document.documentElement).fontSize'), '24px');
+  assert.equal((await call("setReaderStyle({size:24,theme:'x',font:'sans'})")).ok, false);
+  await inside("document.querySelector('a[href]').click()");
+  await until(() => page.getURL() === origin + '/second' && reader.isDestroyed(), 'reader link');
+  assert((await call(`close(${id})`)).ok);
 }
 async function until(fn, label) {
   const deadline = Date.now() + 8_000;
@@ -65,6 +113,7 @@ async function main() {
   const origin = `http://127.0.0.1:${port}`;
   process.env.CONTEXT_BROWSER_DEFAULT_URL = origin + '/';
   process.env.CONTEXT_BROWSER_SEARXNG_ORIGIN = origin;
+  process.env.CONTEXT_BROWSER_SERVICES = 'off';
   delete process.env.CONTEXT_BROWSER_BRAVE_API_KEY;
   delete process.env.CONTEXT_BROWSER_SERPAPI_API_KEY;
   await app.whenReady();
@@ -87,9 +136,13 @@ async function main() {
   assertPrefs(ui);
   assertPrefs(remote);
   assert.deepEqual(await ui.executeJavaScript('Object.keys(window.contextBrowser).sort()'), [
+    'bookmarks',
     'cache',
+    'downloads',
     'history',
     'layout',
+    'notebook',
+    'report',
     'search',
     'settings',
     'tabs',
@@ -132,6 +185,7 @@ async function main() {
     () => remote.getURL() === origin + '/second' && !remote.isLoading(),
     'native navigation',
   );
+  await checkReader(ui, origin);
   assert.equal(
     await ui.executeJavaScript(
       `window.contextBrowser.tabs.goBack(${JSON.stringify(tabId)}).then(r=>r.ok)`,
@@ -256,7 +310,7 @@ async function main() {
       path.join(screenshotDir, 'control-light.png'),
       (await ui.capturePage()).toPNG(),
     );
-  await ui.executeJavaScript("document.querySelector('.cb-control-link:nth-child(3)').click()");
+  await ui.executeJavaScript("document.querySelector('.cb-control-link:nth-child(4)').click()");
   await until(
     () => ui.executeJavaScript("document.querySelectorAll('.cb-r04-history-item').length === 1"),
     'control center history',
@@ -280,13 +334,13 @@ async function main() {
     () => ui.executeJavaScript("!document.querySelector('.cb-control-center').hidden"),
     'control center again',
   );
-  await ui.executeJavaScript("document.querySelector('.cb-control-link:nth-child(4)').click()");
+  await ui.executeJavaScript("document.querySelector('.cb-control-link:nth-child(5)').click()");
   assert(
     await ui.executeJavaScript(
       "document.querySelector('#context-dock').dataset.page === 'settings'",
     ),
   );
-  await ui.executeJavaScript("document.querySelector('.cb-control-link:nth-child(2)').click()");
+  await ui.executeJavaScript("document.querySelector('.cb-control-link:nth-child(3)').click()");
   await ui.executeJavaScript(
     "document.querySelector('.cb-theme-choice[data-choice=dark]').click()",
   );
@@ -375,6 +429,34 @@ async function main() {
   assert(chromeHeight <= 240);
   assert(remoteView.getBounds().y >= Math.floor(chromeHeight));
 
+  // Shortcuts pressed while the remote page has focus must reach the browser, not the page.
+  const pressInPage = (keyCode, modifiers) => {
+    remote.focus();
+    remote.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+    remote.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+  };
+  pressInPage('L', ['control']);
+  await until(
+    () => ui.executeJavaScript("document.activeElement?.id === 'address-input'"),
+    'Ctrl+L from a web page',
+  );
+  pressInPage('T', ['control']);
+  const shortcutTab = await until(async () => {
+    const snapshot = await ui.executeJavaScript('window.contextBrowser.tabs.getAll()');
+    return snapshot.data.tabs.length === 2 && snapshot.data.activeTabId;
+  }, 'Ctrl+T from a web page');
+  const shortcutContents = await until(
+    () => webContents.getAllWebContents().find((c) => c.id !== remote.id && c.id !== ui.id),
+    'shortcut tab contents',
+  );
+  assert.notEqual(shortcutTab, tabId);
+  shortcutContents.sendInputEvent({ type: 'keyDown', keyCode: 'W', modifiers: ['control'] });
+  await until(async () => {
+    const snapshot = await ui.executeJavaScript('window.contextBrowser.tabs.getAll()');
+    return snapshot.data.tabs.length === 1 && snapshot.data.activeTabId === tabId;
+  }, 'Ctrl+W closes only the tab');
+  assert(!window.isDestroyed());
+
   // Reopen the graph and use an actual result button to return to web mode.
   await ui.executeJavaScript("document.querySelector('#context-toggle').click()");
   await until(
@@ -458,13 +540,16 @@ async function main() {
     () => ui.executeJavaScript("!document.querySelector('.cb-control-center').hidden"),
     'control center for persistence',
   );
-  await ui.executeJavaScript("document.querySelector('.cb-control-link:nth-child(2)').click()");
+  await ui.executeJavaScript("document.querySelector('.cb-control-link:nth-child(3)').click()");
   await ui.executeJavaScript(
     "document.querySelector('.cb-theme-choice[data-choice=light]').click()",
   );
   assert.equal(
     await ui.executeJavaScript('document.documentElement.dataset.contextTheme'),
     'light',
+  );
+  console.log(
+    'R09_NATIVE_READER_PASS: article text, isolated script-free view, live look, links back to the page',
   );
   console.log(
     'R05_NATIVE_SMOKE_PASS: actual Electron UI, native WebContentsView, IPC, URL rejection, isolation and dock layout',
@@ -509,7 +594,7 @@ async function main() {
     'reopened control center',
   );
   await reopened.webContents.executeJavaScript(
-    "document.querySelector('.cb-control-link:nth-child(3)').click()",
+    "document.querySelector('.cb-control-link:nth-child(4)').click()",
   );
 
   await until(

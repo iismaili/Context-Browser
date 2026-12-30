@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Context Browser
+Comment=Aramayı konulara ayıran araştırma tarayıcısı
+Exec=/opt/context-browser/context-browser
+Icon=context-browser
+Terminal=false
+Categories=Network;WebBrowser;
+StartupWMClass=context-browser

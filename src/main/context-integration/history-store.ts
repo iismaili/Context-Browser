@@ -50,6 +50,13 @@ export class HistoryStore {
     }
   }
 
+  /** Delete one map, or the whole history. Freed pages are overwritten (secure_delete). */
+  remove(id: string | null): void {
+    if (this.closed) return;
+    if (id === null) this.db.exec('DELETE FROM context_history');
+    else this.db.prepare('DELETE FROM context_history WHERE id=?').run(id);
+  }
+
   get(id: string): ContextMap | null {
     if (this.closed || !ENTITY_ID_PATTERN.test(id)) return null;
     return this.decode(

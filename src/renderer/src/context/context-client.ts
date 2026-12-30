@@ -29,7 +29,66 @@ import {
   type Outcome,
 } from '../../../shared/context-contracts';
 import type { ValidationResult } from '../../../shared/validation';
-import type { ContextIntegrationApi } from '../../../shared/context-ipc';
+import {
+  validateHistoryDelete,
+  type ContextIntegrationApi,
+  type HistoryDeleteRequest,
+  type HistoryDeleteResult,
+} from '../../../shared/context-ipc';
+import {
+  isServiceList,
+  validateServiceId,
+  type ServiceId,
+  type ServiceStatus,
+} from '../../../shared/local-services';
+import {
+  parseComparison,
+  validateComparison,
+  type Comparison,
+  type ComparisonRequest,
+} from '../../../shared/comparison';
+import {
+  parseMapAnswer,
+  validateMapQuestion,
+  type MapAnswer,
+  type MapQuestionRequest,
+} from '../../../shared/map-question';
+import {
+  isRelevanceVerdict,
+  validateRelevanceRequest,
+  type RelevanceRequest,
+  type RelevanceVerdict,
+} from '../../../shared/relevance';
+import {
+  parseSummaryDraft,
+  validateSummaryRequest,
+  type SummaryDraft,
+  type SummaryRequest,
+} from '../../../shared/research-summary';
+import {
+  parseSitePreferences,
+  validateSetSite,
+  type SetSiteRequest,
+  type SitePreferences,
+} from '../../../shared/site-preferences';
+import {
+  parseNotebook,
+  validateNotebookAdd,
+  validateNotebookNote,
+  validateNotebookRemove,
+  type NotebookAddRequest,
+  type NotebookEntry,
+  type NotebookNoteRequest,
+  type NotebookRemoveRequest,
+} from '../../../shared/notebook';
+import {
+  ANSWERS_STATES,
+  parsePageAnswers,
+  validatePageAnswersRequest,
+  type AnswersStatus,
+  type PageAnswers,
+  type PageAnswersRequest,
+} from '../../../shared/page-answers';
 import { isValidCacheSnapshot } from './research-utilities';
 
 /** Proposed narrow renderer-facing shape from the Phase 2 handoff.
@@ -38,20 +97,39 @@ import { isValidCacheSnapshot } from './research-utilities';
  */
 export interface ContextRendererBridge {
   cache?: Partial<ContextIntegrationApi['cache']>;
-  search?: Partial<Pick<ContextSearchEngineApi, 'run' | 'derive' | 'cancel'>>;
+  search?: Partial<ContextIntegrationApi['search']>;
   history?: Partial<Pick<ContextSearchEngineApi, 'crossLinks'>> & {
     list?: () => Promise<Outcome<ContextMap[]>>;
+    delete?: (request: HistoryDeleteRequest) => Promise<Outcome<HistoryDeleteResult>>;
   };
-  settings?: Partial<Pick<ContextSearchEngineApi, 'testConnection'>>;
+  settings?: Partial<ContextIntegrationApi['settings']>;
+  notebook?: ContextIntegrationApi['notebook'];
 }
 
 export type ContextClient = Pick<
   ContextSearchEngineApi,
   'run' | 'derive' | 'cancel' | 'crossLinks' | 'testConnection'
 > & {
+  answers?: (request: PageAnswersRequest) => Promise<Outcome<PageAnswers>>;
+  answersStatus?: () => Promise<Outcome<AnswersStatus>>;
+  services?: () => Promise<Outcome<ServiceStatus[]>>;
+  restartService?: (id: ServiceId) => Promise<Outcome<ServiceStatus[]>>;
+  summary?: (request: SummaryRequest) => Promise<Outcome<SummaryDraft>>;
+  relevance?: (request: RelevanceRequest) => Promise<Outcome<RelevanceVerdict>>;
+  ask?: (request: MapQuestionRequest) => Promise<Outcome<MapAnswer>>;
+  compare?: (request: ComparisonRequest) => Promise<Outcome<Comparison>>;
+  sites?: () => Promise<Outcome<SitePreferences>>;
+  setSite?: (request: SetSiteRequest) => Promise<Outcome<SitePreferences>>;
+  deleteHistory?: (request: HistoryDeleteRequest) => Promise<Outcome<HistoryDeleteResult>>;
   listHistory?: () => Promise<Outcome<ContextMap[]>>;
   cacheStats?: () => Promise<Outcome<CacheStatsSnapshot>>;
   clearCache?: () => Promise<Outcome<CacheStatsSnapshot>>;
+  notebook?: {
+    list: () => Promise<Outcome<NotebookEntry[]>>;
+    add: (request: NotebookAddRequest) => Promise<Outcome<NotebookEntry[]>>;
+    setNote: (request: NotebookNoteRequest) => Promise<Outcome<NotebookEntry[]>>;
+    remove: (request: NotebookRemoveRequest) => Promise<Outcome<NotebookEntry[]>>;
+  };
 };
 
 /** Generous renderer watchdogs; main/preload still owns transport cancellation. */
@@ -60,6 +138,11 @@ export const RENDERER_DEADLINES_MS = {
   cancel: 10_000,
   history: 15_000,
   provider: 20_000,
+  answers: 100_000,
+  summary: 130_000,
+  relevance: 60_000,
+  ask: 165_000,
+  compare: 165_000,
 } as const;
 
 const failureMessages: Record<FailureCode, string> = {
@@ -326,6 +409,18 @@ export function createContextClient(bridge?: ContextRendererBridge): ContextClie
   const history = bridge?.history;
   const settings = bridge?.settings;
   const cache = bridge?.cache;
+  const notebook = bridge?.notebook;
+  const readNotebook = <Request>(
+    request: ValidationResult<Request>,
+    method: (request: Request) => Promise<Outcome<NotebookEntry[]>>,
+  ) =>
+    invoke(
+      request,
+      method,
+      RENDERER_DEADLINES_MS.history,
+      (entries) => parseNotebook(entries) !== null,
+      (entries) => parseNotebook(entries) ?? entries,
+    );
   const readCache = (method: () => Promise<Outcome<CacheStatsSnapshot>>) =>
     invoke(
       { ok: true, value: null },
@@ -344,11 +439,56 @@ export function createContextClient(bridge?: ContextRendererBridge): ContextClie
       }),
     );
   return {
+    ...(notebook
+      ? {
+          notebook: {
+            list: () => readNotebook({ ok: true, value: null }, () => notebook.list()),
+            add: (request: NotebookAddRequest) =>
+              readNotebook(validateNotebookAdd(request), (valid) => notebook.add(valid)),
+            setNote: (request: NotebookNoteRequest) =>
+              readNotebook(validateNotebookNote(request), (valid) => notebook.setNote(valid)),
+            remove: (request: NotebookRemoveRequest) =>
+              readNotebook(validateNotebookRemove(request), (valid) => notebook.remove(valid)),
+          },
+        }
+      : {}),
     ...(typeof cache?.stats === 'function'
       ? { cacheStats: () => readCache(() => cache.stats!()) }
       : {}),
     ...(typeof cache?.clear === 'function'
       ? { clearCache: () => readCache(() => cache.clear!()) }
+      : {}),
+    ...(typeof settings?.answersStatus === 'function'
+      ? {
+          answersStatus: () =>
+            invoke(
+              { ok: true, value: null },
+              () => settings.answersStatus!(),
+              RENDERER_DEADLINES_MS.history,
+              (status: AnswersStatus) => ANSWERS_STATES.includes(status.state),
+              ({ state }) => ({ state }),
+            ),
+        }
+      : {}),
+    ...(typeof settings?.services === 'function' && typeof settings.restartService === 'function'
+      ? {
+          services: () =>
+            invoke(
+              { ok: true, value: null },
+              () => settings.services!(),
+              RENDERER_DEADLINES_MS.history,
+              isServiceList,
+              (list: ServiceStatus[]) => list,
+            ),
+          restartService: (id: ServiceId) =>
+            invoke(
+              validateServiceId(id),
+              bindMethod(settings, settings.restartService),
+              RENDERER_DEADLINES_MS.answers,
+              isServiceList,
+              (list: ServiceStatus[]) => list,
+            ),
+        }
       : {}),
     ...(typeof history?.list === 'function'
       ? {
@@ -368,6 +508,98 @@ export function createContextClient(bridge?: ContextRendererBridge): ContextClie
                       (isEntityId(map.parentMapId) && isEntityId(map.parentNodeId))),
                 ),
               (maps) => maps.map(projectMap),
+            ),
+        }
+      : {}),
+    ...(typeof history?.delete === 'function'
+      ? {
+          deleteHistory: (request: HistoryDeleteRequest) =>
+            invoke(
+              validateHistoryDelete(request),
+              bindMethod(history, history.delete),
+              RENDERER_DEADLINES_MS.history,
+              (result) => typeof result?.answersDeleted === 'boolean',
+              ({ answersDeleted }) => ({ answersDeleted }),
+            ),
+        }
+      : {}),
+    ...(typeof search?.summary === 'function'
+      ? {
+          summary: (request: SummaryRequest) =>
+            invoke(
+              validateSummaryRequest(request),
+              bindMethod(search, search.summary),
+              RENDERER_DEADLINES_MS.summary,
+              (draft, sent) => parseSummaryDraft(draft, sent.items.length) !== null,
+              (draft) => parseSummaryDraft(draft, request.items.length) ?? draft,
+            ),
+        }
+      : {}),
+    ...(typeof search?.relevance === 'function'
+      ? {
+          relevance: (request: RelevanceRequest) =>
+            invoke(
+              validateRelevanceRequest(request),
+              bindMethod(search, search.relevance),
+              RENDERER_DEADLINES_MS.relevance,
+              isRelevanceVerdict,
+              ({ off }) => ({ off }),
+            ),
+        }
+      : {}),
+    ...(typeof search?.compare === 'function'
+      ? {
+          compare: (request: ComparisonRequest) =>
+            invoke(
+              validateComparison(request),
+              bindMethod(search, search.compare),
+              RENDERER_DEADLINES_MS.compare,
+              (result, sent) => parseComparison(result, sent) !== null,
+              (result) => parseComparison(result, request) ?? result,
+            ),
+        }
+      : {}),
+    ...(typeof search?.ask === 'function'
+      ? {
+          ask: (request: MapQuestionRequest) =>
+            invoke(
+              validateMapQuestion(request),
+              bindMethod(search, search.ask),
+              RENDERER_DEADLINES_MS.ask,
+              (answer, sent) => parseMapAnswer(answer, sent.sourceIds) !== null,
+              (answer) => parseMapAnswer(answer, request.sourceIds) ?? answer,
+            ),
+        }
+      : {}),
+    ...(typeof settings?.sites === 'function' && typeof settings.setSite === 'function'
+      ? {
+          sites: () =>
+            invoke(
+              { ok: true, value: null },
+              () => settings.sites!(),
+              RENDERER_DEADLINES_MS.history,
+              (sites) => parseSitePreferences(sites) !== null,
+              (sites) => parseSitePreferences(sites) ?? sites,
+            ),
+          setSite: (request: SetSiteRequest) =>
+            invoke(
+              validateSetSite(request),
+              bindMethod(settings, settings.setSite),
+              RENDERER_DEADLINES_MS.history,
+              (sites) => parseSitePreferences(sites) !== null,
+              (sites) => parseSitePreferences(sites) ?? sites,
+            ),
+        }
+      : {}),
+    ...(typeof search?.answers === 'function'
+      ? {
+          answers: (request: PageAnswersRequest) =>
+            invoke(
+              validatePageAnswersRequest(request),
+              bindMethod(search, search.answers),
+              RENDERER_DEADLINES_MS.answers,
+              (page) => parsePageAnswers(page) !== null,
+              (page) => parsePageAnswers(page) ?? page,
             ),
         }
       : {}),

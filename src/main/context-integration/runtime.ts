@@ -9,6 +9,19 @@ import {
   type FetchLike,
 } from '../context-engine';
 import { HistoryStore } from './history-store';
+import { NotebookStore } from './notebook-store';
+import {
+  configuredAnswersOrigin,
+  createAnswerEraser,
+  createAnswersStatus,
+  createPageAnswers,
+  createComparison,
+  createMapQuestion,
+  createRelevance,
+  createSummary,
+} from './page-answers';
+import { SitePreferenceStore } from '../browser/session-store';
+import { arrangeResults } from '../../shared/site-preferences';
 import { createLogger } from '../../shared/logger';
 
 const logger = createLogger('context-runtime');
@@ -65,6 +78,15 @@ export function boundedProviderFetch(fetchImpl: FetchLike = globalThis.fetch): F
 export interface ContextRuntime {
   engine: ContextEngine;
   history: HistoryStore | null;
+  notebook: NotebookStore | null;
+  answers: ReturnType<typeof createPageAnswers>;
+  forgetAnswers: ReturnType<typeof createAnswerEraser>;
+  answersStatus: ReturnType<typeof createAnswersStatus>;
+  summary: ReturnType<typeof createSummary>;
+  relevance: ReturnType<typeof createRelevance>;
+  ask: ReturnType<typeof createMapQuestion>;
+  compare: ReturnType<typeof createComparison>;
+  sites: Pick<SitePreferenceStore, 'get' | 'set'>;
   dispose(): void;
 }
 
@@ -87,19 +109,38 @@ export function createContextRuntime(userDataPath: string, env = process.env): C
   } catch {
     logger.warn('Local context history unavailable');
   }
+  let notebook: NotebookStore | null = null;
+  try {
+    notebook = new NotebookStore(path.join(userDataPath, 'research-notebook.sqlite'));
+  } catch {
+    logger.warn('Research notebook unavailable');
+  }
+  const sites = new SitePreferenceStore(path.join(userDataPath, 'site-preferences.json'));
   const engine = new ContextEngine({
+    arrangeResults: (results) => arrangeResults(results, sites.get()),
     searchProviders: providers,
     cache: new QueryCache({ maxEntries: 80 }),
     maxKnownMaps: 80,
     resolveStoredMap: (id) => history?.get(id) ?? null,
     listStoredMaps: () => history?.list() ?? [],
   });
+  const getOrigin = () => configuredAnswersOrigin(env['CONTEXT_BROWSER_ANSWERS_ORIGIN']);
   return {
     engine,
     history,
+    notebook,
+    answers: createPageAnswers({ engine, getOrigin, fetchImpl }),
+    forgetAnswers: createAnswerEraser({ getOrigin, fetchImpl }),
+    answersStatus: createAnswersStatus({ getOrigin, fetchImpl }),
+    summary: createSummary({ engine, getOrigin, fetchImpl }),
+    relevance: createRelevance({ engine, getOrigin, fetchImpl }),
+    ask: createMapQuestion({ engine, getOrigin, fetchImpl }),
+    compare: createComparison({ engine, getOrigin, fetchImpl }),
+    sites,
     dispose: () => {
       engine.cancelAll();
       history?.close();
+      notebook?.close();
     },
   };
 }

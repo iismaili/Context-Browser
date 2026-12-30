@@ -1,7 +1,24 @@
-import type { TabSnapshot, TabsStateSnapshot } from '../../shared/ipc-contracts';
+import {
+  MAX_READER_SIZE,
+  MIN_READER_SIZE,
+  READER_FONTS,
+  READER_THEMES,
+  resizeReader,
+  type ReaderStyle,
+} from '../../shared/reader';
+import { SERVICE_NAMES } from './context/research-panels';
+import type {
+  Bookmark,
+  IpcResult,
+  DownloadAction,
+  DownloadSnapshot,
+  TabSnapshot,
+  TabsStateSnapshot,
+} from '../../shared/ipc-contracts';
 import { createContextClient, type ContextRendererBridge } from './context';
 import { mountContextWorkspace, type MountedContextWorkspace } from './context/workspace-view';
 import { classifyOmnibox } from './context/omnibox';
+import { suggest, type Suggestion, isInsecurePage } from './context/omnibox-suggestions';
 import type { WorkspaceState } from './context/workspace-controller';
 
 const chromeEl = document.getElementById('browser-chrome');
@@ -11,11 +28,32 @@ const navToolbarEl = document.getElementById('nav-toolbar');
 const backBtn = document.getElementById('back-btn');
 const forwardBtn = document.getElementById('forward-btn');
 const reloadBtn = document.getElementById('reload-btn');
+const besidePane = document.getElementById('beside');
+const besideTitle = document.getElementById('beside-title');
+const besideStatus = document.getElementById('beside-status');
+const bookmarkBtn = document.getElementById('bookmark-btn');
+const readerBtn = document.getElementById('reader-btn');
+const readerBar = document.getElementById('reader-bar');
+const readerInfo = document.getElementById('reader-info');
+const besideReader = document.getElementById('beside-reader');
 const addressForm = document.getElementById('address-form');
 const addressInput = document.getElementById('address-input') as HTMLInputElement | null;
+const zoomBadge = document.getElementById('zoom-badge');
+const linkTarget = document.getElementById('link-target');
+let hoveredPage = '';
+const insecureBadge = document.getElementById('insecure-badge');
 const loadingBar = document.getElementById('loading-bar');
 const feedbackBanner = document.getElementById('feedback-banner');
 const feedbackText = document.getElementById('feedback-text');
+const findBar = document.getElementById('find-bar');
+const findInput = document.querySelector<HTMLInputElement>('#find-input');
+const findCount = document.getElementById('find-count');
+let findTabId: string | null = null;
+const downloadsBar = document.getElementById('downloads');
+const suggestionList = document.getElementById('address-suggestions');
+const errorState = document.getElementById('error-state');
+const errorMessage = document.getElementById('error-message');
+const errorAddress = document.getElementById('error-address');
 const feedbackDismiss = document.getElementById('feedback-dismiss');
 const emptyState = document.getElementById('empty-state');
 const emptyNewTabBtn = document.getElementById('empty-new-tab-btn');
@@ -37,6 +75,367 @@ let visibilityQueue: Promise<boolean> = Promise.resolve(true);
 const tabSurfaces = new Map<string, 'graph' | 'web'>();
 const graphTitles = new Map<string, string>();
 let initialTab = true;
+let shownSuggestions: Suggestion[] = [];
+let suggestionIndex = -1;
+const SUGGESTION_KINDS = { tab: 'Açık sekme', bookmark: 'Yer imi', search: 'Eski arama' } as const;
+let bookmarks: readonly Bookmark[] = [];
+interface AppNotice {
+  kind: 'info' | 'error';
+  message: string;
+}
+let notice: AppNotice | null = null;
+let noticeTimer: number | undefined;
+const NOTICE_MS = 8000;
+
+function showNotice(next: AppNotice | null): void {
+  window.clearTimeout(noticeTimer);
+  notice = next;
+  if (next) noticeTimer = window.setTimeout(() => showNotice(null), NOTICE_MS);
+  renderControls();
+}
+
+function applyBookmarks(result: IpcResult<readonly Bookmark[]>): boolean {
+  if (!result.ok) {
+    showNotice({ kind: 'error', message: 'Yer imleri kaydedilemedi.' });
+    return false;
+  }
+  bookmarks = result.data;
+  contextWorkspace?.setBookmarks(bookmarks);
+  renderControls();
+  return true;
+}
+
+function isBookmarked(tab: TabSnapshot | undefined): boolean {
+  return Boolean(tab && bookmarks.some((item) => item.url === tab.url));
+}
+
+async function toggleBookmark(): Promise<void> {
+  const tab = getActiveTab();
+  if (!tab || graphTab()) return;
+  const before = bookmarks.length;
+  if (applyBookmarks(await window.contextBrowser.bookmarks.toggle(tab.id)))
+    showNotice({
+      kind: 'info',
+      message:
+        bookmarks.length > before
+          ? 'Yer imlerine eklendi. Yeni sekmede görünür.'
+          : 'Yer imi kaldırıldı.',
+    });
+}
+
+async function openBookmark(url: string): Promise<void> {
+  const tabId = currentState.activeTabId;
+  if (!tabId) return;
+  const result = await window.contextBrowser.tabs.navigate(tabId, url);
+  if (!result.ok) {
+    showNotice({ kind: 'error', message: result.error.message });
+    return;
+  }
+  tabSurfaces.set(tabId, 'web');
+  if (tabId === currentState.activeTabId) openWeb();
+  renderTabs();
+}
+
+function suggestionEntries(): Suggestion[] {
+  const active = currentState.activeTabId;
+  const web = currentState.tabs.filter(
+    (tab) => tab.id !== active && tabSurfaces.get(tab.id) === 'web',
+  );
+  const maps = contextWorkspace?.controller.getRecentMaps() ?? [];
+  return [
+    ...web.map((tab) => ({ kind: 'tab', target: tab.id, label: tab.title, detail: tab.url })),
+    ...bookmarks.map(({ url, title }) => ({
+      kind: 'bookmark',
+      target: url,
+      label: title,
+      detail: url,
+    })),
+    ...maps.map((map) => ({ kind: 'search', target: map.id, label: map.query, detail: '' })),
+  ] as Suggestion[];
+}
+
+function closeSuggestions(): void {
+  shownSuggestions = [];
+  suggestionIndex = -1;
+  if (!suggestionList || suggestionList.hidden) return;
+  suggestionList.hidden = true;
+  suggestionList.replaceChildren();
+  addressInput?.setAttribute('aria-expanded', 'false');
+  addressInput?.removeAttribute('aria-activedescendant');
+  syncChromeHeight();
+}
+
+function highlightSuggestion(index: number): void {
+  suggestionIndex = index;
+  [...(suggestionList?.children ?? [])].forEach((row, i) =>
+    row.setAttribute('aria-selected', String(i === index)),
+  );
+  if (index < 0) addressInput?.removeAttribute('aria-activedescendant');
+  else addressInput?.setAttribute('aria-activedescendant', `suggestion-${index}`);
+}
+
+function renderSuggestions(): void {
+  if (!suggestionList || !addressInput) return;
+  const next = suggest(addressInput.value, suggestionEntries());
+  if (next.length === 0) {
+    closeSuggestions();
+    return;
+  }
+  shownSuggestions = next;
+  suggestionList.replaceChildren(
+    ...next.map((item, index) => {
+      const row = document.createElement('li');
+      row.id = `suggestion-${index}`;
+      row.className = 'suggestion';
+      row.setAttribute('role', 'option');
+      const kind = document.createElement('span');
+      kind.className = 'suggestion-kind';
+      kind.textContent = SUGGESTION_KINDS[item.kind];
+      const label = document.createElement('span');
+      label.className = 'suggestion-label';
+      label.textContent = item.label;
+      const detail = document.createElement('span');
+      detail.className = 'suggestion-detail';
+      detail.textContent = item.detail.replace(/^https?:\/\/(?:www\.)?/, '');
+      row.append(kind, label, detail);
+      // Keep the focus in the input, so its blur does not remove the row before the click.
+      row.addEventListener('mousedown', (event) => event.preventDefault());
+      row.addEventListener('click', () => pickSuggestion(item));
+      return row;
+    }),
+  );
+  suggestionList.hidden = false;
+  addressInput.setAttribute('aria-expanded', 'true');
+  highlightSuggestion(-1);
+  syncChromeHeight();
+}
+
+function pickSuggestion(item: Suggestion): void {
+  closeSuggestions();
+  localValidationError = null;
+  lastSyncedTabId = null;
+  addressInput?.blur();
+  if (item.kind === 'tab') void window.contextBrowser.tabs.activate(item.target);
+  else if (item.kind === 'bookmark') void openBookmark(item.target);
+  else if (contextWorkspace?.controller.reopenRecentMap(item.target)) openGraph();
+}
+
+function handleSuggestionKey(event: KeyboardEvent): void {
+  if (shownSuggestions.length === 0) return;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    // One extra position stands for the typed text itself.
+    const positions = shownSuggestions.length + 1;
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    highlightSuggestion(((suggestionIndex + 1 + step + positions) % positions) - 1);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    closeSuggestions();
+  } else if (event.key === 'Enter') {
+    const item = shownSuggestions[suggestionIndex];
+    if (item) {
+      event.preventDefault();
+      pickSuggestion(item);
+    } else closeSuggestions();
+  }
+}
+
+/** Shown in place of a page that could not be loaded; the native view is hidden meanwhile. */
+function renderLoadError(page: TabSnapshot | undefined): void {
+  if (!errorState) return;
+  const message = page?.loadError ?? null;
+  errorState.hidden = !message || Boolean(contextDock && !contextDock.hidden);
+  if (!page || !message) return;
+  if (errorMessage) errorMessage.textContent = message;
+  if (errorAddress) errorAddress.textContent = page.url;
+}
+
+function failedSiteName(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '').replace(/\.[a-z]{2,}(?:\.[a-z]{2})?$/i, '');
+  } catch {
+    return '';
+  }
+}
+
+async function searchFor(query: string): Promise<void> {
+  if (!query) return;
+  await newResearchTab();
+  if (!graphTab()) return;
+  await contextWorkspace?.submitQuery(query);
+  renderTabs();
+  syncOmnibox();
+}
+
+function formatSize(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1
+    ? `${mb.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`
+    : `${Math.ceil(bytes / 1024)} KB`;
+}
+
+function downloadText({ state, received, total }: DownloadSnapshot): string {
+  if (state === 'completed') return `tamamlandı · ${formatSize(received)}`;
+  if (state === 'failed') return 'tamamlanamadı';
+  if (total <= 0) return formatSize(received);
+  return `%${Math.floor((received / total) * 100)} · ${formatSize(received)} / ${formatSize(total)}`;
+}
+
+function renderDownloads(list: readonly DownloadSnapshot[]): void {
+  if (!downloadsBar) return;
+  // The newest three fit in one row.
+  const rows = list.slice(-3).map((download) => {
+    const row = document.createElement('div');
+    row.className = 'download';
+    row.dataset['state'] = download.state;
+    const name = document.createElement('span');
+    name.className = 'download-name';
+    name.textContent = download.name;
+    name.title = download.name;
+    const status = document.createElement('span');
+    status.className = 'download-status';
+    status.textContent = downloadText(download);
+    row.append(name, status);
+    const add = (text: string, action: DownloadAction, label = text): void => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'download-btn';
+      button.textContent = text;
+      button.setAttribute('aria-label', `${download.name}: ${label}`);
+      button.addEventListener(
+        'click',
+        () => void window.contextBrowser.downloads.act(download.id, action),
+      );
+      row.append(button);
+    };
+    if (download.state === 'progressing') add('İptal', 'cancel');
+    else {
+      if (download.state === 'completed') add('Klasörde göster', 'reveal');
+      add('×', 'dismiss', 'listeden kaldır');
+    }
+    return row;
+  });
+  downloadsBar.replaceChildren(...rows);
+  downloadsBar.hidden = rows.length === 0;
+  syncChromeHeight();
+}
+
+/** The web page the user sees: the active one, or the one beside the graph. */
+function shownPage(): TabSnapshot | undefined {
+  if (!graphTab()) return getActiveTab();
+  if (besidePane?.hidden !== false) return undefined;
+  return currentState.tabs.find((tab) => tab.id === currentState.besideTabId);
+}
+
+let readerBusy = false;
+async function toggleReader(): Promise<void> {
+  const page = shownPage();
+  if (!page || readerBusy) return;
+  readerBusy = true;
+  // What was said about the page before no longer holds.
+  showNotice(null);
+  readerBtn?.setAttribute('aria-busy', 'true');
+  try {
+    const result = await window.contextBrowser.tabs.toggleReader(page.id);
+    if (!result.ok) showNotice({ kind: 'info', message: result.error.message });
+  } finally {
+    readerBusy = false;
+    readerBtn?.removeAttribute('aria-busy');
+  }
+}
+
+function changeReader(change: Partial<ReaderStyle>): void {
+  const style = getActiveTab()?.reader?.style;
+  if (style) void window.contextBrowser.tabs.setReaderStyle({ ...style, ...change });
+}
+
+function renderReader(page: TabSnapshot | undefined): void {
+  const reader = page?.reader ?? null;
+  setAriaDisabled(readerBtn, !page || Boolean(page.loadError));
+  readerBtn?.setAttribute('aria-pressed', String(Boolean(reader)));
+  if (readerBtn) readerBtn.title = `${reader ? 'Okuma modundan çık' : 'Okuma modu'} (F9)`;
+  if (!readerBar) return;
+  if (readerBar.hidden === Boolean(reader)) {
+    readerBar.hidden = !reader;
+    syncChromeHeight();
+  }
+  if (!reader) return;
+  const { size, theme, font } = reader.style;
+  if (readerInfo) readerInfo.textContent = `Okuma modu · yaklaşık ${reader.minutes} dk`;
+  setAriaDisabled(document.getElementById('reader-smaller'), size <= MIN_READER_SIZE);
+  setAriaDisabled(document.getElementById('reader-larger'), size >= MAX_READER_SIZE);
+  for (const button of readerBar.querySelectorAll<HTMLElement>('.reader-choice')) {
+    const { readerFont, readerTheme } = button.dataset;
+    if (readerFont) button.setAttribute('aria-pressed', String(readerFont === font));
+    if (readerTheme) button.setAttribute('aria-pressed', String(readerTheme === theme));
+  }
+}
+
+function wireReader(): void {
+  readerBtn?.addEventListener('click', () => {
+    if (!isAriaDisabled(readerBtn)) void toggleReader();
+  });
+  besideReader?.addEventListener('click', () => void toggleReader());
+  document.getElementById('reader-close')?.addEventListener('click', () => void toggleReader());
+  const resize = (direction: 1 | -1) => () => {
+    const style = getActiveTab()?.reader?.style;
+    if (style) changeReader(resizeReader(style, direction));
+  };
+  document.getElementById('reader-smaller')?.addEventListener('click', resize(-1));
+  document.getElementById('reader-larger')?.addEventListener('click', resize(1));
+  for (const theme of READER_THEMES)
+    readerBar
+      ?.querySelector(`[data-reader-theme="${theme}"]`)
+      ?.addEventListener('click', () => changeReader({ theme }));
+  for (const font of READER_FONTS)
+    readerBar
+      ?.querySelector(`[data-reader-font="${font}"]`)
+      ?.addEventListener('click', () => changeReader({ font }));
+}
+
+function openFind(): void {
+  if (graphTab()) {
+    contextDock?.querySelector<HTMLInputElement>('.cb-map-filter')?.focus();
+    return;
+  }
+  if (!findBar || !findInput || !currentState.activeTabId) return;
+  findBar.hidden = false;
+  findTabId = currentState.activeTabId;
+  syncChromeHeight();
+  findInput.focus();
+  findInput.select();
+  if (findInput.value) runFind(true);
+}
+
+function closeFind(): void {
+  if (!findBar || findBar.hidden) return;
+  findBar.hidden = true;
+  if (findTabId) void window.contextBrowser.tabs.find(findTabId, '', true);
+  findTabId = null;
+  syncChromeHeight();
+}
+
+function runFind(forward: boolean): void {
+  if (findTabId && findInput)
+    void window.contextBrowser.tabs.find(findTabId, findInput.value, forward);
+}
+
+function renderFind(): void {
+  if (!findBar || findBar.hidden) return;
+  // The search belongs to one page; it ends when the user leaves that page.
+  if (findTabId !== currentState.activeTabId || graphTab()) {
+    closeFind();
+    return;
+  }
+  const found = getActiveTab()?.find;
+  if (findCount)
+    findCount.textContent =
+      !findInput?.value || !found
+        ? ''
+        : found.total
+          ? `${found.active} / ${found.total}`
+          : 'Bulunamadı';
+}
 
 function graphTab(): boolean {
   return Boolean(currentState.activeTabId && tabSurfaces.get(currentState.activeTabId) === 'graph');
@@ -90,7 +489,7 @@ function closeControl(): void {
   else openWeb();
   controlToggle?.focus();
 }
-function openControl(): void {
+function openControl(page: 'appearance' | 'shortcuts' = 'appearance'): void {
   const targetId = currentState.activeTabId;
   void setContextVisible(true).then((ok) => {
     if (currentState.activeTabId !== targetId) return;
@@ -98,7 +497,7 @@ function openControl(): void {
       showFeedback('Kontrol merkezi açılamadı.');
       return;
     }
-    contextWorkspace?.showControl();
+    contextWorkspace?.showControl(page);
     controlToggle?.setAttribute('aria-expanded', 'true');
   });
 }
@@ -133,6 +532,7 @@ async function applyContextVisible(visible: boolean): Promise<boolean> {
     return false;
   } finally {
     contextToggle.removeAttribute('aria-busy');
+    renderControls();
   }
 }
 
@@ -167,7 +567,8 @@ function syncChromeHeight(): void {
     contextToggle?.focus();
     height = Math.round(chromeEl.getBoundingClientRect().height);
   }
-  if (height >= 48 && height <= 240 && height !== lastReportedChromeHeight) {
+  besidePane?.style.setProperty('top', `${height}px`);
+  if (height >= 48 && height <= 400 && height !== lastReportedChromeHeight) {
     lastReportedChromeHeight = height;
     void window.contextBrowser.layout
       .setChromeHeight(height)
@@ -181,7 +582,7 @@ function syncChromeHeight(): void {
   }
 }
 
-function showFeedback(message: string | null): void {
+function showFeedback(message: string | null, kind: AppNotice['kind'] = 'error'): void {
   if (!feedbackBanner || !feedbackText || !addressInput) {
     return;
   }
@@ -191,8 +592,10 @@ function showFeedback(message: string | null): void {
     addressInput.removeAttribute('aria-invalid');
   } else {
     feedbackText.textContent = message;
+    feedbackBanner.dataset['kind'] = kind;
     feedbackBanner.hidden = false;
-    addressInput.setAttribute('aria-invalid', 'true');
+    if (kind === 'error') addressInput.setAttribute('aria-invalid', 'true');
+    else addressInput.removeAttribute('aria-invalid');
   }
   syncChromeHeight();
 }
@@ -269,6 +672,15 @@ function renderTabs(): void {
       selectBtn.append(spinner);
     }
 
+    if (!tab.isLoading && tab.icon && tabSurfaces.get(tab.id) !== 'graph') {
+      const icon = document.createElement('img');
+      icon.className = 'tab-icon';
+      icon.alt = '';
+      icon.src = tab.icon;
+      icon.addEventListener('error', () => icon.remove());
+      selectBtn.append(icon);
+    }
+
     const titleSpan = document.createElement('span');
     titleSpan.className = 'tab-title';
     const surfaceTitle =
@@ -300,7 +712,27 @@ function renderTabs(): void {
       void window.contextBrowser.tabs.close(tab.id);
     });
 
-    tabItem.append(selectBtn, closeBtn);
+    tabItem.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      void window.contextBrowser.tabs.showMenu(tab.id);
+    });
+    tabItem.addEventListener('auxclick', (event) => {
+      if (event.button === 1) void window.contextBrowser.tabs.close(tab.id);
+    });
+
+    tabItem.append(selectBtn);
+    if (tab.audible || tab.muted) {
+      const soundBtn = document.createElement('button');
+      soundBtn.type = 'button';
+      soundBtn.className = 'tab-close-btn tab-sound-btn';
+      soundBtn.dataset['muted'] = String(tab.muted === true);
+      soundBtn.title = tab.muted ? 'Sesi aç' : 'Sesi kapat';
+      soundBtn.setAttribute('aria-label', `${surfaceTitle}: ${soundBtn.title}`);
+      soundBtn.addEventListener('click', () => void window.contextBrowser.tabs.toggleMute(tab.id));
+      tabItem.append(soundBtn);
+    }
+    tabItem.append(closeBtn);
     tabListEl.append(tabItem);
 
     if (isActive) {
@@ -356,16 +788,94 @@ function handleTabKeydown(event: KeyboardEvent, index: number, tabId: string): v
   }
 }
 
+function showLinkTarget(url: string): void {
+  if (!linkTarget) return;
+  linkTarget.hidden = !url;
+  linkTarget.textContent = url;
+}
+
+/** Say so when a program the research needs could not be started with the app. */
+async function reportServices(): Promise<void> {
+  for (let attempt = 0; attempt < 90; attempt += 1) {
+    const result = await window.contextBrowser.settings?.services();
+    if (!result?.ok) return;
+    if (!result.data.some(({ state }) => state === 'starting')) {
+      const broken = result.data.filter(({ state }) => state === 'missing' || state === 'failed');
+      if (broken.length > 0)
+        showNotice({
+          kind: 'error',
+          message: `Çalışmıyor: ${broken.map(({ id }) => SERVICE_NAMES[id]).join(', ')}. Ayrıntı: Kontrol merkezi → Ayarlar → Yerel servisler.`,
+        });
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+}
+
+/** Strip above the page next to the graph; the page itself is a native view below it. */
+function renderBeside(): void {
+  if (!besidePane) return;
+  const page = currentState.tabs.find((tab) => tab.id === currentState.besideTabId);
+  const visible = Boolean(fullscreenContext && page && contextDock && !contextDock.hidden);
+  besidePane.hidden = !visible;
+  document.body.classList.toggle('split', visible);
+  if (!visible || !page) return;
+  if (besideTitle) {
+    besideTitle.textContent = page.title;
+    besideTitle.title = `${page.title}\n${page.url}`;
+  }
+  besideReader?.setAttribute('aria-pressed', String(Boolean(page.reader)));
+  if (besideStatus)
+    besideStatus.textContent = page.loadError ?? (page.isLoading ? 'Sayfa yükleniyor…' : '');
+}
+
+/** In the research view the button repeats the shown search. */
+function renderReload(): void {
+  const graph = graphTab();
+  setAriaDisabled(reloadBtn, graph ? !contextWorkspace?.controller.canRefresh() : !getActiveTab());
+  if (reloadBtn) reloadBtn.title = `${graph ? 'Aramayı yeniden yap' : 'Yenile'} (Ctrl+R)`;
+}
+
+function reloadShown(): void {
+  if (!currentState.activeTabId || isAriaDisabled(reloadBtn)) return;
+  localValidationError = null;
+  if (graphTab()) {
+    if (!contextWorkspace?.isControlOpen()) void contextWorkspace?.controller.refresh();
+  } else void window.contextBrowser.tabs.reload(currentState.activeTabId);
+}
+
 function renderControls(): void {
   const activeTab = getActiveTab();
   const hasActiveTab = Boolean(activeTab);
 
-  setAriaDisabled(backBtn, !activeTab?.canGoBack);
-  setAriaDisabled(forwardBtn, !activeTab?.canGoForward);
-  setAriaDisabled(reloadBtn, !hasActiveTab);
+  // These act on the web page, which is not visible in the research view.
+  const page = graphTab() ? undefined : activeTab;
+  setAriaDisabled(backBtn, !page?.canGoBack);
+  setAriaDisabled(forwardBtn, !page?.canGoForward);
+  renderReload();
+  renderBeside();
+  renderReader(page);
+  setAriaDisabled(bookmarkBtn, !page);
+  const saved = isBookmarked(page);
+  bookmarkBtn?.setAttribute('aria-pressed', String(saved));
+  if (bookmarkBtn)
+    bookmarkBtn.title = `${saved ? 'Yer imini kaldır' : 'Yer imlerine ekle'} (Ctrl+D)`;
+  renderFind();
+
+  const zoom = page?.zoom ?? 100;
+  if (zoomBadge) {
+    zoomBadge.hidden = zoom === 100;
+    zoomBadge.textContent = `%${zoom}`;
+    zoomBadge.setAttribute('aria-label', `Yakınlaştırma yüzde ${zoom}. Normal boyuta dön`);
+  }
+  // A link address must not outlive the page it was on.
+  const pageKey = page ? `${page.id} ${page.url} ${page.reader ? 'reader' : ''}` : '';
+  if (pageKey !== hoveredPage) showLinkTarget('');
+  hoveredPage = pageKey;
+  if (insecureBadge) insecureBadge.hidden = !page || !isInsecurePage(page.url);
 
   if (loadingBar) {
-    loadingBar.hidden = !activeTab?.isLoading;
+    loadingBar.hidden = !page?.isLoading;
   }
 
   if (emptyState) {
@@ -374,8 +884,10 @@ function renderControls(): void {
 
   syncOmnibox();
 
-  const effectiveError = localValidationError ?? activeTab?.loadError ?? null;
-  showFeedback(effectiveError);
+  renderLoadError(page);
+  const effectiveError = localValidationError;
+  if (effectiveError || !notice) showFeedback(effectiveError);
+  else showFeedback(notice.message, notice.kind);
 }
 
 function applyState(state: TabsStateSnapshot): void {
@@ -387,9 +899,11 @@ function applyState(state: TabsStateSnapshot): void {
       graphTitles.delete(id);
     }
   }
-  for (const tab of state.tabs) {
-    if (!tabSurfaces.has(tab.id)) tabSurfaces.set(tab.id, initialTab ? 'graph' : 'web');
-  }
+  state.tabs.forEach((tab, index) => {
+    // The first tab is the research home; tabs restored after it are web pages.
+    if (!tabSurfaces.has(tab.id))
+      tabSurfaces.set(tab.id, initialTab && index === 0 ? 'graph' : 'web');
+  });
   if (state.tabs.length) initialTab = false;
   currentState = state;
   contextWorkspace?.controller.syncTabs(state);
@@ -483,25 +997,50 @@ function wireEvents(): void {
     void window.contextBrowser.tabs.goForward(currentState.activeTabId);
   });
 
-  reloadBtn?.addEventListener('click', () => {
-    if (isAriaDisabled(reloadBtn) || !currentState.activeTabId) {
-      return;
-    }
-    localValidationError = null;
-    void window.contextBrowser.tabs.reload(currentState.activeTabId);
-  });
+  reloadBtn?.addEventListener('click', reloadShown);
+
+  bookmarkBtn?.addEventListener('click', () => void toggleBookmark());
+  wireReader();
 
   feedbackDismiss?.addEventListener('click', () => {
     localValidationError = null;
+    showNotice(null);
     showFeedback(null);
   });
+
+  findInput?.addEventListener('input', () => runFind(true));
+  findInput?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      runFind(!event.shiftKey);
+    }
+  });
+  findBar?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeFind();
+  });
+  document.getElementById('find-prev')?.addEventListener('click', () => runFind(false));
+  document.getElementById('find-next')?.addEventListener('click', () => runFind(true));
+  document.getElementById('find-close')?.addEventListener('click', closeFind);
 
   addressInput?.addEventListener('focus', () => {
     addressInput.select();
   });
 
+  addressInput?.addEventListener('input', renderSuggestions);
+  addressInput?.addEventListener('keydown', handleSuggestionKey);
+  addressInput?.addEventListener('blur', closeSuggestions);
+
+  document.getElementById('error-retry')?.addEventListener('click', () => {
+    const tab = getActiveTab();
+    if (tab) void window.contextBrowser.tabs.navigate(tab.id, tab.url);
+  });
+  document.getElementById('error-search')?.addEventListener('click', () => {
+    void searchFor(failedSiteName(getActiveTab()?.url ?? ''));
+  });
+
   addressForm?.addEventListener('submit', (event) => {
     event.preventDefault();
+    closeSuggestions();
     if (!addressInput) return;
     localValidationError = null;
     const intent = classifyOmnibox(addressInput.value);
@@ -561,10 +1100,22 @@ function wireEvents(): void {
   window.addEventListener('keydown', (event) => {
     const primaryMod = event.ctrlKey || event.metaKey;
 
-    if (primaryMod && event.key.toLowerCase() === 'l') {
+    if (event.key === 'F1') {
+      event.preventDefault();
+      void openControl('shortcuts');
+    } else if (event.key === 'F9') {
+      event.preventDefault();
+      void toggleReader();
+    } else if (primaryMod && event.key.toLowerCase() === 'l') {
       event.preventDefault();
       addressInput?.focus();
       addressInput?.select();
+    } else if (primaryMod && !event.shiftKey && event.key.toLowerCase() === 'd') {
+      event.preventDefault();
+      void toggleBookmark();
+    } else if (primaryMod && !event.shiftKey && event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      openFind();
     } else if (primaryMod && event.key.toLowerCase() === 't') {
       event.preventDefault();
       localValidationError = null;
@@ -576,11 +1127,8 @@ function wireEvents(): void {
         void window.contextBrowser.tabs.close(currentState.activeTabId);
       }
     } else if ((primaryMod && event.key.toLowerCase() === 'r') || event.key === 'F5') {
-      if (currentState.activeTabId) {
-        event.preventDefault();
-        localValidationError = null;
-        void window.contextBrowser.tabs.reload(currentState.activeTabId);
-      }
+      event.preventDefault();
+      reloadShown();
     } else if (event.altKey && !event.shiftKey && event.key === 'ArrowLeft') {
       if (currentState.activeTabId && !isAriaDisabled(backBtn)) {
         event.preventDefault();
@@ -616,6 +1164,7 @@ function bootstrap(): void {
       compact: !fullscreenContext,
       onStateChange: (state) => {
         syncOmnibox(state);
+        renderReload();
         if (!state.tabId) return;
         graphTitles.set(state.tabId, state.query);
         if (tabSurfaces.get(state.tabId) === 'graph') {
@@ -632,10 +1181,46 @@ function bootstrap(): void {
       onCloseControl: closeControl,
       focusOmnibox: () => addressInput?.focus(),
       crossLinksAvailable: typeof bridge.history?.crossLinks === 'function',
+      bookmarks: {
+        open: (url) => void openBookmark(url),
+        remove: (url) => void window.contextBrowser.bookmarks.remove(url).then(applyBookmarks),
+      },
+      clearSiteData: async () => (await window.contextBrowser.tabs.clearSiteData()).ok,
       testAvailable: typeof bridge.settings?.testConnection === 'function',
       capabilities: {
         derive: typeof bridge.search?.derive === 'function',
-        openSource: async (url) => {
+        readAnswers: fullscreenContext && typeof bridge.search?.answers === 'function',
+        ...(fullscreenContext
+          ? {
+              saveImage: async (query: string, png: Uint8Array) => {
+                const result = await window.contextBrowser.report.saveImage({ query, png });
+                if (!result.ok) showNotice({ kind: 'error', message: 'Resim kaydedilemedi.' });
+              },
+              saveReport: async (query: string, html: string) => {
+                const result = await window.contextBrowser.report.save({ query, html });
+                if (!result.ok) showNotice({ kind: 'error', message: 'Rapor kaydedilemedi.' });
+              },
+            }
+          : {}),
+        research: (query: string) => void searchFor(query),
+        copyText: async (text: string) => {
+          try {
+            await navigator.clipboard.writeText(text);
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        ...(fullscreenContext
+          ? {
+              closeBeside: async () => {
+                await window.contextBrowser.layout.closeBeside();
+              },
+            }
+          : {}),
+        openSource: async (url, beside) => {
+          if (beside && fullscreenContext)
+            return (await window.contextBrowser.layout.openBeside(url)).ok ? 'beside' : 'failed';
           const result = await window.contextBrowser.tabs.create(url);
           if (!result.ok) return 'failed';
           tabSurfaces.set(result.data.id, 'web');
@@ -670,6 +1255,39 @@ function bootstrap(): void {
     chromeObserver.observe(chromeEl);
   }
   syncChromeHeight();
+  // Recent searches are shown on the research home.
+  if (fullscreenContext) void contextWorkspace?.controller.loadHistory();
+  void reportServices();
+  void contextWorkspace?.controller.loadSites();
+  void contextWorkspace?.controller.loadNotebook();
+  document.getElementById('beside-close')?.addEventListener('click', () => {
+    void contextWorkspace?.controller.setSplit(false);
+  });
+  document.getElementById('beside-expand')?.addEventListener('click', () => {
+    if (currentState.besideTabId)
+      void window.contextBrowser.tabs.activate(currentState.besideTabId);
+  });
+  void window.contextBrowser.bookmarks.list().then(applyBookmarks);
+  const unsubscribeDownloads = window.contextBrowser.downloads.onUpdated(renderDownloads);
+  zoomBadge?.addEventListener('click', () => {
+    if (currentState.activeTabId)
+      void window.contextBrowser.tabs.resetZoom(currentState.activeTabId);
+  });
+  const unsubscribeHover = window.contextBrowser.tabs.onLinkHovered((url) =>
+    showLinkTarget(graphTab() ? '' : url),
+  );
+  const unsubscribeSearch = window.contextBrowser.tabs.onSearchRequested((query) => {
+    void searchFor(query);
+  });
+
+  const unsubscribeClips = window.contextBrowser.notebook?.onClipped((saved) => {
+    showNotice(
+      saved
+        ? { kind: 'info', message: 'Seçilen metin deftere eklendi.' }
+        : { kind: 'error', message: 'Deftere eklenemedi. Defter dolu veya açılamıyor olabilir.' },
+    );
+    void contextWorkspace?.controller.loadNotebook();
+  });
 
   const unsubscribe = window.contextBrowser.tabs.onUpdated((state) => {
     applyState(state);
@@ -680,6 +1298,11 @@ function bootstrap(): void {
     chromeObserver?.disconnect();
     chromeObserver = null;
     unsubscribe();
+    unsubscribeDownloads();
+    unsubscribeSearch();
+    unsubscribeHover();
+    unsubscribeClips?.();
+    window.clearTimeout(noticeTimer);
     contextWorkspace?.destroy();
   });
 

@@ -1,4 +1,6 @@
 import { MAX_QUERY_LENGTH, type CacheStatsSnapshot } from '../../../shared/context-contracts';
+import type { Bookmark } from '../../../shared/ipc-contracts';
+import { mentionsQuery } from '../../../main/context-engine/query-relevance';
 import type { ContextClient } from './context-client';
 import {
   ContextWorkspaceController,
@@ -6,7 +8,11 @@ import {
   type WorkspaceCapabilities,
 } from './workspace-controller';
 import { mountMapView } from './map-view';
+import { SHORTCUT_GROUPS } from './shortcut-list';
+import { mountNotebookPanel } from './notebook-panel';
 import { mountHistoryPanel, mountSettingsPanel } from './research-panels';
+
+const MAX_LAUNCH_SEARCHES = 6;
 
 interface WorkspaceOptions {
   client: ContextClient;
@@ -16,7 +22,9 @@ interface WorkspaceOptions {
   capabilities?: WorkspaceCapabilities;
   crossLinksAvailable?: boolean;
   testAvailable?: boolean;
+  clearSiteData?: () => Promise<boolean>;
   previewCache?: CacheStatsSnapshot;
+  bookmarks?: { open: (url: string) => void; remove: (url: string) => void };
   onStateChange?: (state: WorkspaceState) => void;
   onResearch?: () => void;
   onCloseControl?: () => void;
@@ -26,8 +34,9 @@ interface WorkspaceOptions {
 export interface MountedContextWorkspace {
   controller: ContextWorkspaceController;
   focusSearch(): void;
+  setBookmarks(items: readonly Bookmark[]): void;
   showResearch(): void;
-  showControl(): void;
+  showControl(page?: 'appearance' | 'shortcuts'): void;
   isControlOpen(): boolean;
   submitQuery(query: string): Promise<void>;
   destroy(): void;
@@ -69,9 +78,10 @@ function statusText(state: WorkspaceState): string {
     case 'error':
       return state.search.error.message;
     case 'success':
-      return state.search.map.results.length
-        ? `${state.search.map.nodes.length} bağlam · ${state.search.map.results.length} kaynak`
-        : 'Sonuç bulunamadı. Farklı bir sorgu deneyin.';
+      if (!state.search.map.results.length) return 'Sonuç bulunamadı. Farklı bir sorgu deneyin.';
+      if (!mentionsQuery(state.search.map.query, state.search.map.results))
+        return 'Aradığınız sözcükler bu sonuçların hiçbirinde geçmiyor. Yazımı kontrol edin.';
+      return `${state.search.map.nodes.length} bağlam · ${state.search.map.results.length} kaynak`;
   }
 }
 
@@ -125,8 +135,18 @@ export function mountContextWorkspace(
   const researchButton = button('cb-control-link', 'Araştırmaya dön');
   const appearanceButton = button('cb-control-link', 'Görünüm');
   const historyButton = button('cb-control-link', 'Geçmiş');
+  const notebookButton = button('cb-control-link', 'Defter');
+  notebookButton.hidden = !options.client.notebook;
   const settingsButton = button('cb-control-link', 'Ayarlar');
-  nav.append(researchButton, appearanceButton, historyButton, settingsButton);
+  const shortcutsButton = button('cb-control-link', 'Kısayollar');
+  nav.append(
+    researchButton,
+    notebookButton,
+    appearanceButton,
+    historyButton,
+    settingsButton,
+    shortcutsButton,
+  );
   const controlBody = element('div', 'cb-control-body');
   const controlContent = element('div', 'cb-control-content');
   const appearance = element('section', 'cb-control-appearance');
@@ -170,7 +190,22 @@ export function mountContextWorkspace(
   if (!options.compact) applyTheme(root.dataset['theme'] === 'light' ? 'light' : 'dark');
   appearance.append(themeChoices);
   controlBody.append(nav, controlContent);
-  controlContent.append(appearance);
+  const shortcuts = element('section', 'cb-control-appearance');
+  shortcuts.append(element('h2', '', 'Kısayollar'));
+  const shortcutGrid = element('div', 'cb-shortcuts');
+  for (const { title, items } of SHORTCUT_GROUPS) {
+    const list = element('dl', '');
+    for (const [keys, action] of items) {
+      const term = element('dt', '');
+      term.append(element('kbd', '', keys));
+      list.append(term, element('dd', '', action));
+    }
+    const group = element('div', '');
+    group.append(element('h3', '', title), list);
+    shortcutGrid.append(group);
+  }
+  shortcuts.append(shortcutGrid);
+  controlContent.append(appearance, shortcuts);
   control.append(header, controlBody);
 
   const form = element('form', 'cb-search-form');
@@ -279,7 +314,34 @@ export function mountContextWorkspace(
   }
   const launchCenter = element('div', 'cb-launch-center');
   const launchBrand = element('div', 'cb-launch-brand', 'Context Browser');
-  launchCenter.append(launchBrand, emptyTitle, emptyCopy);
+  const recent = element('div', 'cb-launch-recent');
+  recent.setAttribute('role', 'group');
+  recent.setAttribute('aria-label', 'Son aramalar');
+  recent.hidden = true;
+  let recentKey = '';
+  const bookmarks = element('div', 'cb-launch-recent');
+  bookmarks.setAttribute('role', 'group');
+  bookmarks.setAttribute('aria-label', 'Yer imleri');
+  bookmarks.hidden = true;
+  function setBookmarks(items: readonly Bookmark[]): void {
+    bookmarks.hidden = items.length === 0;
+    bookmarks.replaceChildren(
+      element('span', 'cb-launch-recent-title', 'Yer imleri'),
+      ...items.map(({ url, title }) => {
+        const chip = element('span', 'cb-launch-recent-item cb-launch-bookmark');
+        const open = button('cb-launch-bookmark-open', title);
+        open.title = `${title}\n${url}`;
+        open.addEventListener('click', () => options.bookmarks?.open(url));
+        const remove = button('cb-launch-bookmark-remove', '×');
+        remove.setAttribute('aria-label', `${title} yer imini kaldır`);
+        remove.title = 'Yer imini kaldır';
+        remove.addEventListener('click', () => options.bookmarks?.remove(url));
+        chip.append(open, remove);
+        return chip;
+      }),
+    );
+  }
+  launchCenter.append(launchBrand, emptyTitle, emptyCopy, bookmarks, recent);
   empty.append(launchCenter);
   results.hidden = true;
   empty.hidden = true;
@@ -287,14 +349,42 @@ export function mountContextWorkspace(
   const research = element('div', 'cb-r04-research');
   research.append(form, status, empty, results);
   root.replaceChildren(research, control);
-  let page: 'research' | 'appearance' | 'history' | 'settings' = 'research';
+  let page: 'research' | 'appearance' | 'notebook' | 'history' | 'settings' | 'shortcuts' =
+    'research';
   let renderedSearch: WorkspaceState['search'] | null = null;
   let renderedTab: string | null = null;
   let mapView: ReturnType<typeof mountMapView> | null = null;
 
+  /** Stored maps open without a new search. */
+  function renderRecent(): void {
+    const maps = new Map<string, string>();
+    for (const map of controller.getRecentMaps()) {
+      const key = map.query.toLocaleLowerCase('tr');
+      if (maps.size < MAX_LAUNCH_SEARCHES && !maps.has(key)) maps.set(key, map.id);
+    }
+    const key = [...maps.values()].join();
+    if (key === recentKey) return;
+    recentKey = key;
+    recent.hidden = maps.size === 0;
+    recent.replaceChildren(
+      element('span', 'cb-launch-recent-title', 'Son aramalar'),
+      ...controller
+        .getRecentMaps()
+        .filter((map) => maps.get(map.query.toLocaleLowerCase('tr')) === map.id)
+        .map((map) => {
+          const chip = button('cb-launch-recent-item', map.query);
+          chip.title = map.query;
+          chip.addEventListener('click', () => controller.reopenRecentMap(map.id));
+          return chip;
+        }),
+    );
+  }
+
   function render(state: WorkspaceState): void {
     options.onStateChange?.(state);
+    if (!options.compact && !options.preview) renderRecent();
     if (page === 'history') historyPanel?.update();
+    if (page === 'notebook') notebookPanel?.update();
     if (input.value !== state.query) input.value = state.query;
     input.disabled = !state.tabId;
     const running = state.search.status === 'loading';
@@ -370,14 +460,19 @@ export function mountContextWorkspace(
     research.hidden = next !== 'research';
     control.hidden = next === 'research';
     appearance.hidden = next !== 'appearance';
+    shortcuts.hidden = next !== 'shortcuts';
+    shortcutsButton.setAttribute('aria-pressed', String(next === 'shortcuts'));
     appearanceButton.setAttribute('aria-pressed', String(next === 'appearance'));
     root.dataset['page'] = next;
     if (historyPanel) historyPanel.element.hidden = next !== 'history';
     if (settingsPanel) settingsPanel.element.hidden = next !== 'settings';
+    if (notebookPanel) notebookPanel.element.hidden = next !== 'notebook';
+    notebookButton.setAttribute('aria-pressed', String(next === 'notebook'));
     researchButton.setAttribute('aria-pressed', String(next === 'research'));
     historyButton.setAttribute('aria-pressed', String(next === 'history'));
     settingsButton.setAttribute('aria-pressed', String(next === 'settings'));
     if (next === 'history') historyPanel?.show();
+    if (next === 'notebook') notebookPanel?.show();
     if (next === 'settings') settingsPanel?.show();
   }
   const historyPanel = mountHistoryPanel({
@@ -390,13 +485,22 @@ export function mountContextWorkspace(
       options.focusOmnibox?.();
     },
   });
+  const notebookPanel = mountNotebookPanel({
+    controller,
+    onOpenMap: () => {
+      showPage('research');
+      options.onResearch?.();
+    },
+  });
   const settingsPanel = mountSettingsPanel({
     client: options.client,
     testAvailable: options.testAvailable === true,
     preview: options.preview === true,
+    setSite: (request) => controller.setSite(request),
+    ...(options.clearSiteData ? { clearSiteData: options.clearSiteData } : {}),
     ...(options.preview && options.previewCache ? { previewCache: options.previewCache } : {}),
   });
-  controlContent.append(historyPanel.element, settingsPanel.element);
+  controlContent.append(notebookPanel.element, historyPanel.element, settingsPanel.element);
   researchButton.addEventListener('click', () => {
     showPage('research');
     options.onResearch?.();
@@ -409,6 +513,8 @@ export function mountContextWorkspace(
   appearanceButton.addEventListener('click', () => showPage('appearance'));
   historyButton.addEventListener('click', () => showPage('history'));
   settingsButton.addEventListener('click', () => showPage('settings'));
+  notebookButton.addEventListener('click', () => showPage('notebook'));
+  shortcutsButton.addEventListener('click', () => showPage('shortcuts'));
   if (options.compact) {
     const compactMenu = button('cb-map-action', 'Kontrol merkezi');
     compactMenu.addEventListener('click', () => showPage('appearance'));
@@ -426,6 +532,7 @@ export function mountContextWorkspace(
   render(controller.getState());
 
   return {
+    setBookmarks,
     controller,
     focusSearch: () => {
       showPage('research');
@@ -433,9 +540,9 @@ export function mountContextWorkspace(
       else options.focusOmnibox?.();
     },
     showResearch: () => showPage('research'),
-    showControl: () => {
-      showPage('appearance');
-      appearanceButton.focus();
+    showControl: (target = 'appearance') => {
+      showPage(target);
+      (target === 'shortcuts' ? shortcutsButton : appearanceButton).focus();
     },
     isControlOpen: () => page !== 'research',
     submitQuery: async (query) => {
@@ -455,6 +562,7 @@ export function mountContextWorkspace(
     destroy: () => {
       historyPanel?.destroy();
       settingsPanel?.destroy();
+      notebookPanel?.destroy();
       controller.dispose();
       root.replaceChildren();
     },
