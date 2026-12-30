@@ -1,0 +1,254 @@
+[
+ {
+  "id": 1,
+  "type": "liste",
+  "question": "Bartın'da ne yenir",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 2,
+  "type": "liste",
+  "question": "Gaziantep'te ne yenir",
+  "topic": "Yöresel mutfak",
+  "holdout": false
+ },
+ {
+  "id": 3,
+  "type": "liste",
+  "question": "Trabzon yöresel yemekleri",
+  "topic": "",
+  "holdout": true
+ },
+ {
+  "id": 4,
+  "type": "liste",
+  "question": "Kapadokya'da gezilecek yerler",
+  "topic": "Gezilecek yerler",
+  "holdout": false
+ },
+ {
+  "id": 5,
+  "type": "liste",
+  "question": "İstanbul gezilecek müzeler",
+  "topic": "Müzeler",
+  "holdout": false
+ },
+ {
+  "id": 6,
+  "type": "liste",
+  "question": "Safranbolu nesi meşhur",
+  "topic": "",
+  "holdout": true
+ },
+ {
+  "id": 7,
+  "type": "liste",
+  "question": "Çocuklar için kitap önerileri",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 8,
+  "type": "liste",
+  "question": "Türkiye'nin en yüksek dağları",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 9,
+  "type": "liste",
+  "question": "En iyi bilim kurgu filmleri",
+  "topic": "",
+  "holdout": true
+ },
+ {
+  "id": 10,
+  "type": "liste",
+  "question": "Ücretsiz fotoğraf düzenleme programları",
+  "topic": "Programlar",
+  "holdout": false
+ },
+ {
+  "id": 11,
+  "type": "liste",
+  "question": "Balkonda yetişen sebzeler",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 12,
+  "type": "liste",
+  "question": "C vitamini içeren besinler",
+  "topic": "Beslenme",
+  "holdout": true
+ },
+ {
+  "id": 13,
+  "type": "liste",
+  "question": "Osmanlı padişahları sırasıyla",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 14,
+  "type": "liste",
+  "question": "Python web framework'leri",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 15,
+  "type": "liste",
+  "question": "Evde yapılabilecek egzersizler",
+  "topic": "",
+  "holdout": true
+ },
+ {
+  "id": 16,
+  "type": "tanım",
+  "question": "Fotosentez nedir",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 17,
+  "type": "tanım",
+  "question": "Enflasyon nedir",
+  "topic": "Tanım",
+  "holdout": false
+ },
+ {
+  "id": 18,
+  "type": "tanım",
+  "question": "Kuantum bilgisayar nasıl çalışır",
+  "topic": "",
+  "holdout": true
+ },
+ {
+  "id": 19,
+  "type": "tanım",
+  "question": "Yapay zeka nedir",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 20,
+  "type": "tanım",
+  "question": "Deprem nasıl oluşur",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 21,
+  "type": "tanım",
+  "question": "Blockchain nedir",
+  "topic": "",
+  "holdout": true
+ },
+ {
+  "id": 22,
+  "type": "yöntem",
+  "question": "Kombucha nasıl yapılır",
+  "topic": "Tarif",
+  "holdout": false
+ },
+ {
+  "id": 23,
+  "type": "yöntem",
+  "question": "Evde ekmek nasıl yapılır",
+  "topic": "Tarif",
+  "holdout": false
+ },
+ {
+  "id": 24,
+  "type": "yöntem",
+  "question": "Bebeklerde ateş nasıl düşürülür",
+  "topic": "Sağlık",
+  "holdout": true
+ },
+ {
+  "id": 25,
+  "type": "yöntem",
+  "question": "Linux'ta disk alanı nasıl temizlenir",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 26,
+  "type": "yöntem",
+  "question": "Çim lekesi nasıl çıkar",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 27,
+  "type": "neden",
+  "question": "Kediler neden mırlar",
+  "topic": "",
+  "holdout": true
+ },
+ {
+  "id": 28,
+  "type": "neden",
+  "question": "Gökyüzü neden mavidir",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 29,
+  "type": "neden",
+  "question": "Roma İmparatorluğu neden yıkıldı",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 30,
+  "type": "neden",
+  "question": "Baş ağrısı neden olur",
+  "topic": "Nedenleri",
+  "holdout": true
+ },
+ {
+  "id": 31,
+  "type": "bilgi",
+  "question": "İstanbul ne zaman fethedildi",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 32,
+  "type": "bilgi",
+  "question": "Everest Dağı kaç metre",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 33,
+  "type": "bilgi",
+  "question": "Türkiye'nin başkenti neden Ankara oldu",
+  "topic": "",
+  "holdout": true
+ },
+ {
+  "id": 34,
+  "type": "karşılaştırma",
+  "question": "SSD ile HDD arasındaki farklar",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 35,
+  "type": "karşılaştırma",
+  "question": "Elektrikli araba mı hibrit mi",
+  "topic": "",
+  "holdout": false
+ },
+ {
+  "id": 36,
+  "type": "karşılaştırma",
+  "question": "React mi Vue mu",
+  "topic": "",
+  "holdout": true
+ }
+]

@@ -99,9 +99,29 @@ describe('preload createBrowserApi', () => {
 
     expect(Object.isFrozen(api)).toBe(true);
     expect(Object.isFrozen(api.tabs)).toBe(true);
-    expect(Object.keys(api)).toEqual(['tabs', 'layout', 'cache', 'search', 'history', 'settings']);
+    expect(Object.keys(api)).toEqual([
+      'tabs',
+      'layout',
+      'bookmarks',
+      'report',
+      'downloads',
+      'cache',
+      'search',
+      'history',
+      'settings',
+      'notebook',
+    ]);
     expect(Object.isFrozen(api.search)).toBe(true);
-    expect(Object.keys(api.search ?? {}).sort()).toEqual(['cancel', 'derive', 'run']);
+    expect(Object.keys(api.search ?? {}).sort()).toEqual([
+      'answers',
+      'ask',
+      'cancel',
+      'compare',
+      'derive',
+      'relevance',
+      'run',
+      'summary',
+    ]);
     await api.history?.list();
     expect(invoke).toHaveBeenCalledWith('history:list', null);
     expect('send' in api).toBe(false);

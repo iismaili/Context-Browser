@@ -53,7 +53,8 @@
 - [x] SQLite son 40 harita, geçmiş geri yükleme ve bellek cache ölçüm/temizleme.
 - [x] Yerel HTTP sağlayıcı fixture, gerçek Electron ve SQLite, negatif güvenlik testleri.
 - [ ] Ekip IPC/SQLite incelemesi ve R06 feature dalına aktarım (açık push onayı).
-- [ ] Dış sağlayıcı yapılandırması ve canlı test; dağıtım platformu QA.
+- [x] Yerel SearXNG (`127.0.0.1:8888`) üzerinden canlı `search.run` (30 Aralık 2026).
+- [ ] Brave ve SerpApi ile canlı test; dağıtım platformu QA.
 
 Ayrıntı: [R06-INTEGRATION.md](R06-INTEGRATION.md).
 

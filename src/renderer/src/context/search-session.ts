@@ -37,13 +37,15 @@ export class ContextSearchSession {
     return this.state;
   }
 
-  public run(query: string): Promise<void> {
-    return this.execute({ kind: 'run', query }, (scope) => this.client.run({ ...scope, query }));
+  public run(query: string, fresh = false): Promise<void> {
+    return this.execute({ kind: 'run', query }, (scope) =>
+      this.client.run({ ...scope, query, ...(fresh ? { fresh } : {}) }),
+    );
   }
 
-  public derive(mapId: string, nodeId: string): Promise<void> {
+  public derive(mapId: string, nodeId: string, fresh = false): Promise<void> {
     return this.execute({ kind: 'derive', mapId, nodeId }, (scope) =>
-      this.client.derive({ ...scope, mapId, nodeId }),
+      this.client.derive({ ...scope, mapId, nodeId, ...(fresh ? { fresh } : {}) }),
     );
   }
 
@@ -73,6 +75,13 @@ export class ContextSearchSession {
     if (this.disposed || this.activeRequest || this.state.status === 'cancelling') return;
     ++this.generation;
     this.publish({ status: 'success', map });
+  }
+
+  /** Forget the shown map, for example after it was deleted from the history. */
+  public clear(): void {
+    if (this.disposed || this.activeRequest || this.state.status === 'cancelling') return;
+    ++this.generation;
+    this.publish({ status: 'idle' });
   }
 
   public dispose(): void {

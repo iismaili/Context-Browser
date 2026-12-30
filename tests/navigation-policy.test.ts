@@ -105,7 +105,7 @@ describe('attachTabNavigationPolicy', () => {
       url: 'https://example.org/article',
     } as HandlerDetails);
     expect(validPopup).toEqual({ action: 'deny' });
-    expect(onOpenInNewTab).toHaveBeenCalledWith('https://example.org/article');
+    expect(onOpenInNewTab).toHaveBeenCalledWith('https://example.org/article', false);
 
     const unsafePopup = wc.windowOpenHandler?.({
       url: 'javascript:alert(1)',

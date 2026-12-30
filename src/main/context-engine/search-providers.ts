@@ -1,3 +1,4 @@
+import { planQuery, rankByRelevance } from './query-relevance';
 import { createHash } from 'node:crypto';
 import {
   MAX_SEARCH_RESULTS,
@@ -300,36 +301,60 @@ export class SearxngSearchProvider implements SearchProvider {
     }
 
     const maxResults = Math.min(MAX_SEARCH_RESULTS, options.maxResults ?? MAX_SEARCH_RESULTS);
+    const plan = planQuery(query);
+    const settled = await Promise.allSettled(
+      plan.queries.map((text) => this.fetchCandidates(baseUrl, text, options)),
+    );
+    const lists = settled.flatMap((entry) => (entry.status === 'fulfilled' ? [entry.value] : []));
+    const failed = settled.find((entry) => entry.status === 'rejected');
+    // One successful wording is enough, but cancellation always wins.
+    if (failed && (lists.length === 0 || options.signal?.aborted)) throw failed.reason;
+
+    // Interleave the wordings so that neither one fills the result limit alone.
+    const longest = Math.max(0, ...lists.map((list) => list.length));
+    const merged = Array.from({ length: longest }, (_, i) =>
+      lists.flatMap((list) => list.slice(i, i + 1)),
+    ).flat();
+    return normalizeProviderResults(rankByRelevance(plan, merged), maxResults);
+  }
+
+  private async fetchCandidates(
+    baseUrl: string,
+    query: string,
+    options: SearchQueryOptions,
+  ): Promise<RawProviderResultItem[]> {
     const url = new URL('/search', baseUrl);
     url.searchParams.set('q', query);
     url.searchParams.set('format', 'json');
+    url.searchParams.set('safesearch', '1');
 
     const response = await executeBoundedFetch(
       this.fetchImpl,
       url,
-      {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-        },
-      },
+      { method: 'GET', headers: { Accept: 'application/json' } },
       options.timeoutMs ?? this.defaultTimeoutMs,
       options.signal,
     );
-
     if (!response.ok) {
       throw mapHttpErrorStatus(response.status);
     }
 
     const body: unknown = await response.json();
-    const rawResults = extractNestedArray(body, ['results']);
-    const candidates: RawProviderResultItem[] = rawResults.map((entry) => ({
+    const results = extractNestedArray(body, ['results']);
+    const silent = (body as Record<string, unknown> | null)?.['unresponsive_engines'];
+    // Without internet SearXNG itself still answers, with an empty list.
+    if (results.length === 0 && Array.isArray(silent) && silent.length > 1) {
+      throw new SearchProviderError(
+        'UNAVAILABLE',
+        'Arama motorlarına ulaşılamadı. İnternet bağlantını denetleyip yeniden dene.',
+        true,
+      );
+    }
+    return results.map((entry) => ({
       title: entry['title'],
       url: entry['url'],
       snippet: entry['content'] ?? entry['snippet'] ?? '',
     }));
-
-    return normalizeProviderResults(candidates, maxResults);
   }
 
   public async testConnection(

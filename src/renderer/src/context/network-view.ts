@@ -1,5 +1,8 @@
-import type { ContextMap } from '../../../shared/context-contracts';
+import type { ContextMap, MapNode } from '../../../shared/context-contracts';
+import type { TopicAnswer } from './answer-model';
+import { graphImage } from './graph-image';
 import {
+  buildAnswerNetwork,
   buildNetwork,
   buildResultNetwork,
   RESULT_NODE_WIDTH,
@@ -74,7 +77,16 @@ interface NetworkSelection {
 interface NetworkOptions {
   resultsOnly?: boolean;
   selectContext(id: string | null): void;
-  selectSource(id: string): void;
+  /** The answer is given when its branch was chosen instead of the page itself. */
+  selectSource(id: string, answer?: TopicAnswer): void;
+  /** Offer choices about the site of a page. */
+  aboutSource?: (id: string) => void;
+  /** Offer the graph as a picture; null when it could not be drawn. */
+  saveImage?: (png: Uint8Array | null) => Promise<void>;
+  /** Let the graph fill the window. */
+  large?: { isOn(): boolean; toggle(): void };
+  /** Show the answers of one context instead of the whole map. */
+  focus?: { node: MapNode; answers: readonly TopicAnswer[] };
 }
 
 export interface MountedNetwork {
@@ -86,16 +98,24 @@ export interface MountedNetwork {
 /** Bounded SVG network and native DOM controls; no external library, timers or generated HTML. */
 export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedNetwork {
   const direct = actions.resultsOnly === true;
-  const model = direct ? buildResultNetwork(map) : buildNetwork(map);
+  const { focus } = actions;
+  const model = direct
+    ? buildResultNetwork(map)
+    : focus
+      ? buildAnswerNetwork(map, focus.node, focus.answers)
+      : buildNetwork(map);
+  const answers = new Map(focus?.answers.map((answer) => [answer.id, answer]));
   const width = direct ? RESULT_NETWORK_WIDTH : NETWORK_WIDTH;
   const height = direct ? RESULT_NETWORK_HEIGHT : NETWORK_HEIGHT;
+  // Labels of the outer points reach past the drawing when the graph is as narrow as its height.
+  const margin = direct ? 0 : 90;
   const positions = new Map(model.vertices.map((v) => [v.key, { ...v }]));
   const container = document.createElement('div');
   container.className = 'cb-network';
   if (direct) container.classList.add('cb-network-results');
   const canvas = svg('svg', {
     class: 'cb-network-canvas',
-    viewBox: `0 0 ${width} ${height}`,
+    viewBox: `${-margin} 0 ${width + 2 * margin} ${height}`,
     role: 'group',
     'aria-label': direct ? 'Etkileşimli arama sonuçları grafiği' : 'Etkileşimli bağlam haritası',
   });
@@ -146,6 +166,25 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
   const home = htmlButton('Ortala', 'Haritayı ortala');
   const reset = htmlButton('Düzeni sıfırla', 'Düğüm konumlarını sıfırla');
   tools.append(zoomOut, scale, zoomIn, home, reset);
+  const { saveImage, large } = actions;
+  if (large) {
+    const enlarge = htmlButton('', 'Grafiği büyüt veya küçült (Esc ile küçülür)');
+    enlarge.classList.add('cb-network-large');
+    enlarge.textContent = large.isOn() ? 'Küçült' : 'Büyüt';
+    enlarge.addEventListener('click', () => large.toggle());
+    tools.append(enlarge);
+  }
+  if (saveImage) {
+    const picture = htmlButton('Resim olarak kaydet', 'Grafiğin tamamını PNG olarak kaydet');
+    picture.addEventListener('click', () => {
+      picture.disabled = true;
+      void graphImage(canvas, getComputedStyle(container).backgroundColor)
+        .catch(() => null)
+        .then(saveImage)
+        .finally(() => (picture.disabled = false));
+    });
+    tools.append(picture);
+  }
   container.append(tools);
   const hint = document.createElement('div');
   hint.className = 'cb-network-hint';
@@ -155,7 +194,7 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
   function showViewport() {
     canvas.setAttribute(
       'viewBox',
-      `${viewport.x} ${viewport.y} ${width / viewport.zoom} ${height / viewport.zoom}`,
+      `${viewport.x - margin / viewport.zoom} ${viewport.y} ${(width + 2 * margin) / viewport.zoom} ${height / viewport.zoom}`,
     );
     scale.textContent = `${Math.round(viewport.zoom * 100)}%`;
     zoomIn.disabled = viewport.zoom >= MAX_NETWORK_ZOOM;
@@ -214,6 +253,7 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
   function enabled(vertex: NetworkVertex): boolean {
     if (vertex.kind === 'query') return true;
     if (!vertex.id) return false;
+    if (vertex.kind === 'answer') return true;
     if (direct && vertex.kind === 'source') return selection.sourceIds.has(vertex.id);
     return vertex.kind === 'context'
       ? selection.nodeIds.has(vertex.id)
@@ -222,15 +262,18 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
   }
   function activate(vertex: NetworkVertex) {
     if (!enabled(vertex)) return;
-    if (vertex.kind === 'source' && vertex.id) actions.selectSource(vertex.id);
-    else actions.selectContext(vertex.id);
+    const answer = vertex.kind === 'answer' ? answers.get(vertex.id ?? '') : undefined;
+    const page = vertex.kind === 'answer' ? answer?.sourceIds[0] : vertex.id;
+    if (vertex.kind === 'source' || vertex.kind === 'answer') {
+      if (page) actions.selectSource(page, answer);
+    } else actions.selectContext(vertex.id);
   }
 
   for (const vertex of model.vertices) {
     const group = svg('g', {
       class: 'cb-network-vertex cb-network-' + vertex.kind,
       'data-key': vertex.key,
-      role: vertex.kind === 'source' ? 'link' : 'button',
+      role: vertex.kind === 'source' || vertex.kind === 'answer' ? 'link' : 'button',
       tabindex: 0,
       'aria-label':
         vertex.kind === 'query'
@@ -239,10 +282,12 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
             : 'Tüm bağlamlar ve kaynaklar'
           : vertex.kind === 'source'
             ? `Kaynak: ${vertex.label} — yeni sekmede aç`
-            : `${vertex.label} — ${map.nodes.find((n) => n.id === vertex.id)?.resultIds.length ?? 0} kaynak`,
+            : vertex.kind === 'answer'
+              ? `Cevap: ${vertex.label}, ${vertex.detail ?? ''} — kaynağını yeni sekmede aç`
+              : `${vertex.label} — ${map.nodes.find((n) => n.id === vertex.id)?.resultIds.length ?? 0} kaynak`,
     });
     const title = svg('title');
-    title.textContent = vertex.label;
+    title.textContent = answers.get(vertex.id ?? '')?.quote || vertex.label;
     group.append(title);
     if (direct) {
       if (vertex.kind === 'query') {
@@ -306,13 +351,16 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
       group.append(svg('circle', { class: 'cb-network-hit', r: Math.max(vertex.radius + 8, 16) }));
       group.append(svg('circle', { class: 'cb-network-ring', r: vertex.radius + 5 }));
       group.append(svg('circle', { class: 'cb-network-dot', r: vertex.radius }));
-      if (vertex.kind !== 'source') {
+      if (vertex.kind === 'query' || vertex.kind === 'context') {
         const text = svg('text', {
           class: 'cb-network-label',
           'text-anchor': 'middle',
           y: vertex.radius + 20,
         });
-        for (const [index, line] of linesOf(vertex.label).entries()) {
+        for (const [index, line] of linesOf(
+          vertex.label,
+          vertex.kind === 'query' ? 25 : 18,
+        ).entries()) {
           const tspan = svg('tspan', { x: 0, dy: index === 0 ? 0 : 16 });
           tspan.textContent = line;
           text.append(tspan);
@@ -327,6 +375,17 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
           marker.textContent = '◎';
           group.append(marker);
         }
+      } else {
+        const outward = vertex.x < NETWORK_WIDTH / 2 ? -1 : 1;
+        const place = { x: outward * 13, 'text-anchor': outward < 0 ? 'end' : 'start' };
+        const name = svg('text', { class: 'cb-network-source-title', ...place, y: 0 });
+        name.textContent =
+          vertex.label.length > 44 ? `${vertex.label.slice(0, 43).trimEnd()}…` : vertex.label;
+        const source = map.results.find((item) => item.id === vertex.id);
+        const site = svg('text', { class: 'cb-network-source-domain', ...place, y: 14 });
+        site.textContent =
+          vertex.detail ?? (source ? new URL(source.url).hostname.replace(/^www\./, '') : '');
+        group.append(name, site);
       }
     }
     group.addEventListener('click', () => {
@@ -336,6 +395,15 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
       }
       activate(vertex);
     });
+    const { aboutSource } = actions;
+    if (aboutSource && (vertex.kind === 'source' || vertex.kind === 'answer'))
+      group.addEventListener('contextmenu', (event) => {
+        const page =
+          vertex.kind === 'answer' ? answers.get(vertex.id ?? '')?.sourceIds[0] : vertex.id;
+        if (!page || !enabled(vertex)) return;
+        event.preventDefault();
+        aboutSource(page);
+      });
     group.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
@@ -494,7 +562,8 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
         group.dataset['dimmed'] = String(
           vertex.kind === 'context' && Boolean(next.selectedNodeId) && !active,
         );
-        if (vertex.kind !== 'source') group.setAttribute('aria-pressed', String(active));
+        if (vertex.kind === 'query' || vertex.kind === 'context')
+          group.setAttribute('aria-pressed', String(active));
         if (!visible && document.activeElement === group) vertices.get(ROOT_KEY)?.focus();
         group.setAttribute('aria-hidden', String(!visible));
         group.setAttribute('aria-disabled', String(!visible));

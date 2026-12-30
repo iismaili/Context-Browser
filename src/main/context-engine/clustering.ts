@@ -13,10 +13,16 @@ import {
   type Source,
 } from '../../shared/context-contracts';
 import { createLogger, sanitizeErrorMessage } from '../../shared/logger';
+import { REST_TOPIC } from '../../shared/page-answers';
 import { isAllowedNavigationUrl } from '../browser/url';
 import { executeBoundedFetch, SearchProviderError, type FetchLike } from './search-providers';
+import { groupByTopic, shortTitle, type TopicGroup } from './topics';
 
 const logger = createLogger('context-clustering');
+
+/** Pages that fit no topic and are too few to split further. */
+const REST_LABEL = REST_TOPIC;
+const MIN_NAMED_TOPICS = 3;
 
 const STOP_WORDS: ReadonlySet<string> = new Set<string>([
   // Turkish
@@ -316,15 +322,6 @@ export function computeConcentricPosition(index: number, total: number, radius =
   };
 }
 
-function titleCaseTerm(term: string): string {
-  return term
-    .split('_')
-    .map((part) =>
-      part.length > 0 ? `${part.slice(0, 1).toLocaleUpperCase('tr-TR')}${part.slice(1)}` : part,
-    )
-    .join(' ');
-}
-
 export interface ClusterResultOutput {
   nodes: MapNode[];
   mode: ClusteringMode;
@@ -347,9 +344,9 @@ export interface ContextClusterer {
 }
 
 /**
- * Deterministic offline/fallback TF-IDF context clusterer (< 1s budget; typically < 5ms).
- * Produces 5..8 context nodes when >= 5 results exist, or non-duplicate degraded nodes
- * when fewer than 5 results exist, covering 100% of Source IDs.
+ * Deterministic offline context clusterer (< 1s budget; typically < 5ms).
+ * Groups pages by what they offer (see topics.ts); pages without a known topic are split by
+ * TF-IDF similarity. Produces at most 8 nodes and covers every Source ID exactly once.
  */
 export class TfIdfContextClusterer implements ContextClusterer {
   public readonly mode: ClusteringMode = 'tfidf';
@@ -373,97 +370,87 @@ export class TfIdfContextClusterer implements ContextClusterer {
       return Promise.resolve([]);
     }
 
-    const queryTokens = new Set(tokenizeTerms(query));
-    const documents = results.map((src) => `${src.title} ${src.title} ${src.snippet}`);
-    const vectors = buildTfIdfVectors(documents, queryTokens);
-
-    const targetClusterCount =
-      results.length < MIN_NORMAL_CONTEXT_NODES
-        ? results.length
-        : Math.min(
-            MAX_CONTEXT_NODES,
-            Math.max(MIN_NORMAL_CONTEXT_NODES, Math.min(results.length, 6)),
-          );
-
-    const medoidIndices = selectFurthestMedoids(vectors, targetClusterCount);
-    const groups = new Map<number, number[]>();
-    for (const medoid of medoidIndices) {
-      groups.set(medoid, []);
-    }
-
-    for (let docIdx = 0; docIdx < results.length; docIdx += 1) {
-      if (medoidIndices.includes(docIdx)) {
-        groups.get(docIdx)?.push(docIdx);
-        continue;
-      }
-
-      const docVec = vectors[docIdx] ?? new Map<string, number>();
-      let bestMedoid = medoidIndices[0] ?? 0;
-      let bestScore = -1;
-
-      for (const medoid of medoidIndices) {
-        const medoidVec = vectors[medoid] ?? new Map<string, number>();
-        const score = cosineSimilarity(docVec, medoidVec);
-        if (score > bestScore) {
-          bestScore = score;
-          bestMedoid = medoid;
-        }
-      }
-      groups.get(bestMedoid)?.push(docIdx);
-    }
-
-    const nonEmptyGroups = [...groups.values()].filter((memberIndices) => memberIndices.length > 0);
+    const { groups, rest } = groupByTopic(query, results, MAX_CONTEXT_NODES);
+    const drafts: TopicGroup[] = [
+      ...groups,
+      ...this.groupRest(query, results, rest, groups.length),
+    ];
     const usedLabels = new Set<string>();
 
-    const nodes: MapNode[] = nonEmptyGroups.map((memberIndices, clusterIdx) => {
-      const topTerms = extractDistinctiveClusterTerms(memberIndices, vectors, 3);
-      let baseLabel =
-        topTerms.length >= 2
-          ? `${titleCaseTerm(topTerms[0] ?? '')} & ${titleCaseTerm(topTerms[1] ?? '')}`
-          : topTerms.length === 1
-            ? titleCaseTerm(topTerms[0] ?? '')
-            : cleanPlainText(results[memberIndices[0] ?? 0]?.title ?? query, 60);
+    const nodes: MapNode[] = drafts.map((draft, index) => {
+      let label = cleanPlainText(draft.label, MAX_NODE_LABEL_LENGTH) || `Grup ${index + 1}`;
+      if (usedLabels.has(label.toLocaleLowerCase('tr-TR'))) label = `${label} (${index + 1})`;
+      usedLabels.add(label.toLocaleLowerCase('tr-TR'));
 
-      if (usedLabels.has(baseLabel.toLocaleLowerCase('tr-TR'))) {
-        const extra = topTerms[2] ? titleCaseTerm(topTerms[2]) : ` Grup ${clusterIdx + 1}`;
-        baseLabel = `${baseLabel} (${extra})`;
-      }
-      usedLabels.add(baseLabel.toLocaleLowerCase('tr-TR'));
-
-      const label = cleanPlainText(baseLabel, MAX_NODE_LABEL_LENGTH);
-      const subqueryKeywords =
-        topTerms.length > 0 ? topTerms.map((term) => term.replace(/_/g, ' ')).join(' ') : label;
-      const subquery = cleanPlainText(`${query} ${subqueryKeywords}`, MAX_QUERY_LENGTH);
-
-      const sampleTitles = memberIndices
+      const members = draft.members.flatMap((member) => results[member] ?? []);
+      const sampleTitles = members
         .slice(0, 2)
-        .map((idx) => results[idx]?.title ?? '')
-        .filter((t) => t.length > 0)
+        .map((source) => source.title)
+        .filter((title) => title.length > 0)
         .join(' · ');
-      const description = cleanPlainText(
-        `${memberIndices.length} kaynak: ${sampleTitles}`,
-        MAX_NODE_DESCRIPTION_LENGTH,
-      );
-
-      const resultIds: Id[] = [];
-      for (const idx of memberIndices) {
-        const source = results[idx];
-        if (source) {
-          resultIds.push(source.id);
-        }
-      }
 
       return {
-        id: `node_${clusterIdx + 1}`,
+        id: `node_${index + 1}`,
         label,
-        description,
-        subquery,
-        resultIds,
-        position: computeConcentricPosition(clusterIdx, nonEmptyGroups.length),
+        description: cleanPlainText(
+          `${members.length} kaynak: ${sampleTitles}`,
+          MAX_NODE_DESCRIPTION_LENGTH,
+        ),
+        subquery: cleanPlainText(
+          label === REST_LABEL ? query : `${query} ${label.toLocaleLowerCase('tr-TR')}`,
+          MAX_QUERY_LENGTH,
+        ),
+        resultIds: members.map((source) => source.id),
+        position: computeConcentricPosition(index, drafts.length),
       };
     });
 
     return Promise.resolve(nodes);
+  }
+
+  /** Pages without a known topic: one group when few, otherwise split by wording. */
+  private groupRest(
+    query: string,
+    results: readonly Source[],
+    rest: readonly number[],
+    topicCount: number,
+  ): TopicGroup[] {
+    if (rest.length === 0) return [];
+    // With enough named topics a plain "other" group is clearer than groups named after one page.
+    if (topicCount >= MIN_NAMED_TOPICS) return [{ label: REST_LABEL, members: rest }];
+    const wanted = Math.min(
+      rest.length,
+      Math.min(MIN_NORMAL_CONTEXT_NODES, results.length) - topicCount,
+    );
+
+    const vectors = buildTfIdfVectors(
+      rest.map((index) => {
+        const source = results[index];
+        return source ? `${source.title} ${source.title} ${source.snippet}` : '';
+      }),
+      new Set(tokenizeTerms(query)),
+    );
+    const medoids = selectFurthestMedoids(vectors, wanted);
+    const members = new Map<number, number[]>(medoids.map((medoid) => [medoid, []]));
+    vectors.forEach((vector, position) => {
+      // A medoid always keeps its own page, even when two pages are identical.
+      let best = medoids.includes(position) ? position : -1;
+      let bestScore = 0;
+      if (best === -1) {
+        for (const medoid of medoids) {
+          const score = cosineSimilarity(vector, vectors[medoid] ?? new Map<string, number>());
+          if (score > bestScore) {
+            bestScore = score;
+            best = medoid;
+          }
+        }
+      }
+      members.get(best === -1 ? (medoids[0] ?? 0) : best)?.push(rest[position] ?? 0);
+    });
+    return [...members].map(([medoid, indices]) => ({
+      label: shortTitle(results[rest[medoid] ?? 0]?.title ?? '') || REST_LABEL,
+      members: indices,
+    }));
   }
 
   public testConnection(): Promise<{ status: ConnectionStatus; latencyMs: number }> {
@@ -511,42 +498,6 @@ function selectFurthestMedoids(vectors: readonly SparseVector[], k: number): num
   }
 
   return selected;
-}
-
-function extractDistinctiveClusterTerms(
-  memberIndices: readonly number[],
-  vectors: readonly SparseVector[],
-  maxTerms: number,
-): string[] {
-  const aggregate = new Map<string, number>();
-  for (const idx of memberIndices) {
-    const vec = vectors[idx];
-    if (!vec) {
-      continue;
-    }
-    for (const [term, weight] of vec.entries()) {
-      aggregate.set(term, (aggregate.get(term) ?? 0) + weight);
-    }
-  }
-
-  const ranked = [...aggregate.entries()].sort((a, b) => b[1] - a[1]);
-  const chosen: string[] = [];
-
-  for (const [term] of ranked) {
-    if (chosen.length >= maxTerms) {
-      break;
-    }
-    const parts = term.split('_');
-    const overlapsExisting = chosen.some((existing) => {
-      const existingParts = existing.split('_');
-      return parts.some((p) => existingParts.includes(p));
-    });
-    if (!overlapsExisting) {
-      chosen.push(term);
-    }
-  }
-
-  return chosen;
 }
 
 interface PrivacyBoundedPromptPayload {

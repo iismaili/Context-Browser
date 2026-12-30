@@ -1,9 +1,11 @@
+import { NO_SITE_PREFERENCES } from '../src/shared/site-preferences';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { IpcMainInvokeEvent } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 import { HistoryStore, HISTORY_LIMIT } from '../src/main/context-integration/history-store';
+import { NotebookStore } from '../src/main/context-integration/notebook-store';
 import {
   boundedProviderFetch,
   configuredSearxngOrigin,
@@ -83,6 +85,17 @@ describe('Native context integration', () => {
       expect.objectContaining({ redirect: 'error', credentials: 'omit' }),
     );
   });
+  it('deletes one stored map or the whole history', async () => {
+    const map = await getMap();
+    const db = new HistoryStore(':memory:');
+    db.save(map);
+    db.save({ ...map, id: 'map_second' });
+    db.remove(map.id);
+    expect(db.list().map((item) => item.id)).toEqual(['map_second']);
+    db.remove(null);
+    expect(db.list()).toEqual([]);
+    db.close();
+  });
   it('authorizes only approved frame / typed payloads / existing tab and disposes all IPC', async () => {
     const engine = createDeterministicTestEngine();
     const map = await getMap();
@@ -91,6 +104,9 @@ describe('Native context integration', () => {
       getState: () => ({ tabs: [{ id: tabId }], activeTabId: tabId }),
     } as unknown as TabManager;
     const saved: ContextMap[] = [];
+    const notebook = new NotebookStore(':memory:');
+    const remove = vi.fn();
+    const forgetAnswers = vi.fn(() => Promise.resolve(false));
     const allowedRendererUrl = 'file:///app/index.html';
     const dispose = registerContextIpc(
       {
@@ -108,7 +124,17 @@ describe('Native context integration', () => {
         history: {
           save: (m: ContextMap) => saved.push(m),
           list: () => [map],
+          remove,
         } as unknown as HistoryStore,
+        notebook,
+        answers: vi.fn(),
+        forgetAnswers,
+        answersStatus: () => Promise.resolve({ state: 'no-model' }),
+        summary: vi.fn(),
+        relevance: vi.fn(),
+        ask: vi.fn(),
+        compare: vi.fn(),
+        sites: { get: () => NO_SITE_PREFERENCES, set: () => NO_SITE_PREFERENCES },
         dispose: () => engine.cancelAll(),
       },
     );
@@ -136,6 +162,53 @@ describe('Native context integration', () => {
       ok: true,
       data: [map],
     });
+    const status = handlers.get(CONTEXT_CHANNELS.ANSWERS_STATUS)!;
+    expect(await status(event(), null)).toEqual({ ok: true, data: { state: 'no-model' } });
+    expect(await status(event(2), null)).toMatchObject({ error: { code: 'DENIED' } });
+    const erase = handlers.get(CONTEXT_CHANNELS.HISTORY_DELETE)!;
+    expect(await erase(event(2), { mapId: null })).toMatchObject({ ok: false });
+    expect(await erase(event(), {})).toMatchObject({ error: { code: 'INVALID_INPUT' } });
+    expect(await erase(event(), { mapId: 'map_missing' })).toMatchObject({
+      error: { code: 'NOT_FOUND' },
+    });
+    expect(remove).not.toHaveBeenCalled();
+    const kept = saved[0]!;
+    expect(await erase(event(), { mapId: kept.id })).toEqual({
+      ok: true,
+      data: { answersDeleted: false },
+    });
+    expect(remove).toHaveBeenCalledWith(kept.id);
+    expect(forgetAnswers).toHaveBeenCalledWith(expect.objectContaining({ id: kept.id }));
+    expect(await engine.getMap(kept.id)).toBeNull();
+    expect(engine.getCacheStats().entries).toBe(0);
+    const keep = handlers.get(CONTEXT_CHANNELS.NOTEBOOK_ADD)!;
+    const again = (await run(event(), { ...req, requestId: 'request_4' })) as { data: ContextMap };
+    const source = again.data.results[0]!;
+    const finding = {
+      mapId: again.data.id,
+      title: 'Soru?',
+      text: 'Yanıt.',
+      passages: [{ sourceId: source.id, text: 'Alıntı.' }],
+    };
+    expect(await keep(event(2), finding)).toMatchObject({ error: { code: 'DENIED' } });
+    expect(await keep(event(), { ...finding, url: 'https://x.example' })).toMatchObject({
+      error: { code: 'INVALID_INPUT' },
+    });
+    expect(
+      await keep(event(), { ...finding, passages: [{ sourceId: 'no_such', text: 'a' }] }),
+    ).toMatchObject({ error: { code: 'NOT_FOUND' } });
+    // The address comes from the stored map, not from the interface.
+    expect(await keep(event(), finding)).toMatchObject({
+      ok: true,
+      data: [{ topic: 'Jaguar', title: 'Soru?', quotes: [{ url: source.url, text: 'Alıntı.' }] }],
+    });
+    const pending = run(event(), { ...req, requestId: 'request_3' });
+    expect(await erase(event(), { mapId: null })).toMatchObject({ error: { code: 'CONFLICT' } });
+    await pending;
+    expect(await erase(event(), { mapId: null })).toMatchObject({ ok: true });
+    expect(remove).toHaveBeenLastCalledWith(null);
+    expect(notebook.list()).toHaveLength(1);
+    notebook.close();
     dispose();
     expect(handlers.size).toBe(0);
     expect(await run(event(), req)).toMatchObject({ ok: false, error: { code: 'DENIED' } });

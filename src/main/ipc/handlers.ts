@@ -1,13 +1,21 @@
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 import type { IpcResult } from '../../shared/ipc-contracts';
 import { createLogger, sanitizeErrorMessage, sanitizeUrlForLog } from '../../shared/logger';
+import { parseReaderStyle } from '../../shared/reader';
 import {
+  validateBookmarkUrlPayload,
   validateChromeHeightPayload,
   validateCreateTabPayload,
+  validateDownloadPayload,
+  validateFindPayload,
   validateNavigatePayload,
   validateReorderPayload,
+  validateImagePayload,
+  validateReportPayload,
   validateTabIdPayload,
 } from '../../shared/validation';
+import type { BookmarkStore } from '../browser/session-store';
+import type { DownloadTracker } from '../browser/downloads';
 import type { TabManager } from '../browser/tab-manager';
 import { isAllowedRendererUrl } from '../browser/url';
 import { IPC_INVOKE_CHANNELS } from './channels';
@@ -17,6 +25,16 @@ const logger = createLogger('ipc-handlers');
 export interface SenderVerificationContext {
   expectedSenderId: number;
   allowedRendererUrl: string;
+}
+
+export interface BrowserServices {
+  clearSiteData(): Promise<void>;
+  /** Resolves to the chosen file name, or null when the user cancels. */
+  saveReport(query: string, html: string): Promise<string | null>;
+  saveImage(query: string, png: Uint8Array): Promise<string | null>;
+  showTabMenu(tabId: string): void;
+  downloads: Pick<DownloadTracker, 'act'>;
+  bookmarks: Pick<BookmarkStore, 'list' | 'toggle' | 'remove'>;
 }
 
 export interface IpcMainLike {
@@ -77,10 +95,21 @@ export function registerIpcHandlers(
   ipcMainInstance: IpcMainLike | IpcMain,
   tabManager: TabManager,
   senderContext: SenderVerificationContext,
+  services: BrowserServices,
 ): () => void {
   const registeredChannels: string[] = [];
 
-  const register = <T>(channel: string, handler: (payload: unknown) => IpcResult<T>): void => {
+  const register = <T>(
+    channel: string,
+    handler: (payload: unknown) => IpcResult<T> | Promise<IpcResult<T>>,
+  ): void => {
+    const fail = (error: unknown): IpcResult<T> => {
+      logger.error('Unhandled error in IPC handler', {
+        channel,
+        reason: sanitizeErrorMessage(error),
+      });
+      return internalError<T>();
+    };
     registeredChannels.push(channel);
     ipcMainInstance.handle(channel, (event: IpcMainInvokeEvent, payload?: unknown) => {
       if (!isAuthorizedSender(event, senderContext)) {
@@ -93,13 +122,10 @@ export function registerIpcHandlers(
       }
 
       try {
-        return handler(payload);
+        const result = handler(payload);
+        return result instanceof Promise ? result.catch(fail) : result;
       } catch (error: unknown) {
-        logger.error('Unhandled error in IPC handler', {
-          channel,
-          reason: sanitizeErrorMessage(error),
-        });
-        return internalError<T>();
+        return fail(error);
       }
     });
   };
@@ -172,6 +198,125 @@ export function registerIpcHandlers(
     return tabManager.reload(validated.value.tabId);
   });
 
+  register(IPC_INVOKE_CHANNELS.TABS_FIND, (payload) => {
+    const validated = validateFindPayload(payload);
+    if (!validated.ok) {
+      return invalidArgError(validated.message);
+    }
+    const { tabId, text, forward } = validated.value;
+    return tabManager.find(tabId, text, forward);
+  });
+
+  register(IPC_INVOKE_CHANNELS.TABS_TOGGLE_MUTE, (payload) => {
+    const validated = validateTabIdPayload(payload);
+    if (!validated.ok) {
+      return invalidArgError(validated.message);
+    }
+    return tabManager.toggleMute(validated.value.tabId);
+  });
+
+  register(IPC_INVOKE_CHANNELS.TABS_RESET_ZOOM, (payload) => {
+    const validated = validateTabIdPayload(payload);
+    if (!validated.ok) {
+      return invalidArgError(validated.message);
+    }
+    return tabManager.resetZoom(validated.value.tabId);
+  });
+
+  register(IPC_INVOKE_CHANNELS.TABS_TOGGLE_READER, (payload) => {
+    const validated = validateTabIdPayload(payload);
+    if (!validated.ok) {
+      return invalidArgError(validated.message);
+    }
+    return tabManager.toggleReader(validated.value.tabId);
+  });
+
+  register(IPC_INVOKE_CHANNELS.READER_SET_STYLE, (payload) => {
+    const style = parseReaderStyle(payload);
+    return style ? tabManager.setReaderStyle(style) : invalidArgError('Geçersiz okuma ayarı.');
+  });
+
+  register(IPC_INVOKE_CHANNELS.TABS_SHOW_MENU, (payload) => {
+    const validated = validateTabIdPayload(payload);
+    if (!validated.ok) {
+      return invalidArgError(validated.message);
+    }
+    services.showTabMenu(validated.value.tabId);
+    return { ok: true, data: null };
+  });
+
+  register(IPC_INVOKE_CHANNELS.DOWNLOADS_ACT, (payload) => {
+    const validated = validateDownloadPayload(payload);
+    if (!validated.ok) {
+      return invalidArgError(validated.message);
+    }
+    const { id, action } = validated.value;
+    return services.downloads.act(id, action)
+      ? { ok: true, data: null }
+      : invalidArgError('İndirme bulunamadı.');
+  });
+
+  let savingReport = false;
+  register<{ fileName: string | null }>(IPC_INVOKE_CHANNELS.REPORT_SAVE, async (payload) => {
+    const validated = validateReportPayload(payload);
+    if (!validated.ok) {
+      return invalidArgError(validated.message);
+    }
+    if (savingReport) return invalidArgError('Kaydetme penceresi zaten açık.');
+    savingReport = true;
+    try {
+      const { query, html } = validated.value;
+      return { ok: true, data: { fileName: await services.saveReport(query, html) } };
+    } finally {
+      savingReport = false;
+    }
+  });
+
+  register<{ fileName: string | null }>(IPC_INVOKE_CHANNELS.REPORT_SAVE_IMAGE, async (payload) => {
+    const validated = validateImagePayload(payload);
+    if (!validated.ok) {
+      return invalidArgError(validated.message);
+    }
+    if (savingReport) return invalidArgError('Kaydetme penceresi zaten açık.');
+    savingReport = true;
+    try {
+      const { query, png } = validated.value;
+      return { ok: true, data: { fileName: await services.saveImage(query, png) } };
+    } finally {
+      savingReport = false;
+    }
+  });
+
+  register(IPC_INVOKE_CHANNELS.BOOKMARKS_LIST, () => ({
+    ok: true,
+    data: services.bookmarks.list(),
+  }));
+
+  register(IPC_INVOKE_CHANNELS.BOOKMARKS_TOGGLE, (payload) => {
+    const validated = validateTabIdPayload(payload);
+    if (!validated.ok) {
+      return invalidArgError(validated.message);
+    }
+    const tab = tabManager.getState().tabs.find((item) => item.id === validated.value.tabId);
+    if (!tab) {
+      return { ok: false, error: { code: 'TAB_NOT_FOUND', message: 'Sekme bulunamadı.' } };
+    }
+    return { ok: true, data: services.bookmarks.toggle(tab) };
+  });
+
+  register(IPC_INVOKE_CHANNELS.BOOKMARKS_REMOVE, (payload) => {
+    const validated = validateBookmarkUrlPayload(payload);
+    if (!validated.ok) {
+      return invalidArgError(validated.message);
+    }
+    return { ok: true, data: services.bookmarks.remove(validated.value.url) };
+  });
+
+  register(IPC_INVOKE_CHANNELS.SITE_DATA_CLEAR, async () => {
+    await services.clearSiteData();
+    return { ok: true, data: null };
+  });
+
   register(IPC_INVOKE_CHANNELS.LAYOUT_SET_CHROME_HEIGHT, (payload) => {
     const validated = validateChromeHeightPayload(payload);
     if (!validated.ok) {
@@ -179,6 +324,16 @@ export function registerIpcHandlers(
     }
     return tabManager.setChromeHeight(validated.value.height);
   });
+
+  register(IPC_INVOKE_CHANNELS.LAYOUT_OPEN_BESIDE, (payload) => {
+    const validated = validateBookmarkUrlPayload(payload);
+    if (!validated.ok) {
+      return invalidArgError(validated.message);
+    }
+    return tabManager.openBeside(validated.value.url);
+  });
+
+  register(IPC_INVOKE_CHANNELS.LAYOUT_CLOSE_BESIDE, () => tabManager.closeBeside());
 
   register(IPC_INVOKE_CHANNELS.LAYOUT_SET_CONTEXT_MODE, (payload) => {
     if (typeof payload !== 'boolean') return invalidArgError('Geçersiz çalışma alanı modu.');

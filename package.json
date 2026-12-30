@@ -1,7 +1,7 @@
 {
   "name": "context-browser",
   "productName": "Context Browser",
-  "version": "0.1.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Chromium-based desktop browser shell built on Electron (Phase 1 foundation).",
   "main": "dist/main/index.js",
@@ -10,8 +10,8 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "dev": "node scripts/dev.mjs",
-    "start": "npm run build && electron .",
+    "dev": "node --env-file-if-exists=.env scripts/dev.mjs",
+    "start": "npm run build && node --env-file-if-exists=.env node_modules/electron/cli.js .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -21,6 +21,7 @@
     "preview:build": "node scripts/build-preview.mjs",
     "build:release": "node scripts/build.mjs --production",
     "verify:release": "node scripts/verify-renderer-release.mjs",
+    "package:rpm": "node scripts/package-rpm.mjs",
     "test:electron": "node scripts/qa-electron.mjs",
     "release:check": "npm run typecheck && npm test && npm run lint && npm run format:check && npm run build:release && npm run verify:release"
   },

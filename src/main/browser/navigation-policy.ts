@@ -15,7 +15,7 @@ export interface NavigationPolicyTarget {
 }
 
 export interface TabNavigationPolicyOptions {
-  onOpenInNewTab?: (url: string) => void;
+  onOpenInNewTab?: (url: string, background: boolean) => void;
   onBlockedNavigation?: (url: string, reason: string) => void;
 }
 
@@ -110,7 +110,8 @@ export function attachTabNavigationPolicy(
       logger.info('Converted popup request to controlled tab', {
         target: sanitizeUrlForLog(targetUrl),
       });
-      options.onOpenInNewTab?.(targetUrl);
+      // Ctrl+click and middle click keep the current page in front.
+      options.onOpenInNewTab?.(targetUrl, details.disposition === 'background-tab');
     } else {
       logger.warn('Blocked unsafe popup request', {
         target: sanitizeUrlForLog(targetUrl),

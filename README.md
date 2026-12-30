@@ -1,83 +1,159 @@
-# Context Browser — Aşama 1
+# Context Browser
 
-**Sorumlu:** İsmail Şaban Yıldırım  
-**Takvim:** Hafta 2–4  
-**Teslim:** Chromium tabanlı masaüstü tarayıcı kabuğu  
-**Kapsam:** Electron çekirdeği, güvenli IPC (`contextBridge`), adres çubuğu ve `WebContentsView` tabanlı sekmeler.
+Arama sonuçlarını konulara ayıran, sayfaları okuyup kaynaklı cevap çıkaran masaüstü tarayıcı. Yapay zekâ modeli kendi bilgisayarında çalışır; okunan sayfalar ve sorular bulut hizmetine gönderilmez.
 
-> Bu depo/branch yalnızca Aşama 1'i gerçekleştirir. Obsidian benzeri not/bağlam sistemi, anlamsal arama, RAG, indeksleme, AI entegrasyonu, kullanıcı hesapları, senkronizasyon ve diğer ekiplerin sonraki aşamaları bu kapsamın dışındadır.
+**[📖 Kullanım rehberi](docs/KULLANIM-REHBERI.md)** · [Kurulum](#kurulum) · [Geliştirme](#geliştirme) · [Mimari](docs/ARCHITECTURE.md) · [Güvenlik](docs/SECURITY.md)
 
-## Gereksinimler
+## Neler yapar
 
-- **Node.js:** `>= 22.12.0` (önerilen: Node.js 24 LTS; `.nvmrc` içinde `24` tanımlıdır).
-- **Paket yöneticisi:** `npm` (`package-lock.json` ile sabitlenmiş sürümler).
-- **Electron:** `45.8.2` (Chromium ve `WebContentsView` Electron ile birlikte gelir; ayrı Chromium build/fork yapılmaz).
+- **Bağlam grafiği:** Sonuçları konulara ayırır, konuya tıklayınca sayfalarını okuyup cevapları ekler.
+- **Kaynaklı özet ve soru:** Okunan sayfaları özetler, haritaya sorduğun soruyu alıntıyla yanıtlar.
+- **Karşılaştırma tablosu:** 2-4 seçeneği aynı ölçütlerle, her değerin kaynağıyla yan yana koyar.
+- **Araştırma defteri:** Cevapları, alıntıları ve notlarını kaynak adresleriyle saklar.
+- **Alakasız sayfa eleme:** Başka konuyu anlatan sonuçları gizler, istersen geri getirir.
+- **Okuma modu:** Sayfanın yalnız yazısını gösterir.
+- **Günlük tarayıcı özellikleri:** Sekmeler, yer imleri, indirmeler, sayfada arama, PDF ve oturum geri yükleme.
 
-## Kurulum ve Çalıştırma
+## Kullanım
+
+1. Üstteki kutuya bir konu veya soru yaz, `Enter`'a bas. Site adresi yazarsan sayfa açılır.
+2. **Bağlam grafiği** görünümüne geç; bir konuya tıkla ya da **Tüm konuları oku** düğmesine bas.
+3. Cevabın kaynağına veya özetteki numaraya tıklayıp sayfadaki yerini gör.
+4. Gerekli olanları **Deftere ekle** ile sakla, **Raporu kaydet** ile PDF al.
+
+En sık gereken tuşlar: `F1` kısayol listesi, `F9` okuma modu, `Ctrl + F` arama, `Ctrl + D` yer imi.
+
+Bütün özellikler, kısayollar, verilerin nerede durduğu ve sorun giderme **[kullanım rehberinde](docs/KULLANIM-REHBERI.md)** anlatılır.
+
+## Kurulum
+
+Uygulama Fedora Linux üzerinde denenmiştir. Windows ve macOS test edilmemiştir.
+
+### Gereksinimler
+
+- **Node.js** `>= 22.12.0` (önerilen 24 LTS, `.nvmrc` içinde tanımlı) ve `npm`
+- **Python 3.12**, `git`, `curl`, `openssl`; PDF okumak için `poppler-utils`
+- **[Ollama](https://ollama.com)** ve 4,7 GB'lık `qwen2.5:7b` modeli
+
+### 1. Uygulama
 
 ```bash
-# 1. Bağımlılıkları kur
 npm install
+npx install-electron   # Electron ikilisi inmediyse
+```
 
-# 2. (İlk kez çalıştırmada gerekli ise) Electron ikilisini indir
-npx install-electron
+### 2. Arama, cevap motoru ve model
 
-# 3. Geliştirme modunda derle ve uygulamayı başlat
+Bu adım bir kez yapılır. Yapılmazsa uygulama web tarayıcısı olarak açılır, ama arama ve cevaplar çalışmaz.
+
+```bash
+# Cevap motoru
+python3 -m venv engine/.venv
+engine/.venv/bin/pip install -r engine/requirements.txt
+
+# Arama
+git clone https://github.com/searxng/searxng.git ~/.local/share/context-ai-searxng
+git -C ~/.local/share/context-ai-searxng checkout 520f91e
+sed -i 's/^DEFAULT_IMPERSONATE = "chrome"/DEFAULT_IMPERSONATE = "none"/' ~/.local/share/context-ai-searxng/searx/network/client.py
+python3 -m venv ~/.local/share/context-ai-searxng/.venv
+~/.local/share/context-ai-searxng/.venv/bin/pip install -r ~/.local/share/context-ai-searxng/requirements.txt -r ~/.local/share/context-ai-searxng/requirements-server.txt
+mkdir -p ~/.config/context-ai-searxng
+sed "s/CHANGE_ME/$(openssl rand -hex 32)/" packaging/searxng-settings.yml > ~/.config/context-ai-searxng/settings.yml
+
+# Uygulama ayarı ve model
+cp .env.example .env
+ollama pull qwen2.5:7b
+```
+
+`ollama pull` için Ollama açık olmalıdır. Ollama 11529 portunda çalışıyorsa komutun başına `OLLAMA_HOST=127.0.0.1:11529` ekle.
+
+### 3. Çalıştır
+
+```bash
 npm run dev
 ```
 
-İsteğe bağlı ortam değişkenleri için `.env.example` dosyasını inceleyin (gerçek sır/token içermez).
+### Kurulum paketi (Fedora)
 
-## Komutlar
+```bash
+npm run package:rpm
+sudo dnf install ./out/context-browser-*.rpm
+```
+
+Paket Electron'u ve cevap motorunu içerir; SearXNG, Ollama ve modeli içermez, bunlar için 2. adım gerekir. Paket imzalı değildir. Güncellemeden sonra uygulamayı kapatıp yeniden aç. Kaldırmak için `sudo dnf remove context-browser`; geçmiş ve yer imleri `~/.config/Context Browser` altında kalır.
+
+## Yerel servisler
+
+Araştırma bu bilgisayardaki üç programı kullanır. Uygulama açılırken bunları başlatır, çökerse yeniden başlatır ve kapanırken durdurur. Zaten çalışan bir program varsa onu kullanır ve kapatmaz. Durumları Kontrol merkezi → Ayarlar → "Yerel servisler" bölümündedir.
+
+| Servis | Adres | Nerede aranır |
+| --- | --- | --- |
+| Arama (SearXNG) | `127.0.0.1:8888` | `~/.local/share/context-ai-searxng`, ayarı `~/.config/context-ai-searxng/settings.yml` |
+| Model (Ollama) | `127.0.0.1:11529`; yalnız `11434` açıksa o | `PATH`, `~/.local/bin`, `/usr/local/bin`, `/usr/bin` |
+| Cevap motoru | `127.0.0.1:8767` | Kurulu uygulamanın içinde; geliştirmede bu depodaki `engine` klasörü |
+
+### Ayarlar
+
+`.env` dosyasından veya süreç ortamından okunur. `.env` yalnız `npm run dev` ve `npm start` ile yüklenir ve git'e eklenmez. Adresler boş bırakılırsa yukarıdaki yerel adresler kullanılır.
+
+| Değişken | Etkisi |
+| --- | --- |
+| `CONTEXT_BROWSER_SERVICES=off` | Uygulama hiçbir program başlatmaz |
+| `CONTEXT_BROWSER_SEARXNG_ORIGIN` | Başka bir SearXNG (JSON çıktısı açık, HTTPS veya loopback HTTP); uygulama kendi SearXNG'sini başlatmaz |
+| `CONTEXT_BROWSER_ANSWERS_ORIGIN` | Başka bir yerel cevap motoru; uygulama model ve motoru başlatmaz |
+| `CONTEXT_BROWSER_SEARXNG_DIR`, `CONTEXT_BROWSER_ENGINE_DIR` | Programların klasörü farklıysa |
+| `CONTEXT_BROWSER_BRAVE_API_KEY`, `CONTEXT_BROWSER_SERPAPI_API_KEY` | SearXNG yanıt vermezse sırayla denenir |
+
+## Geliştirme
 
 | Komut | Açıklama |
 | --- | --- |
 | `npm run dev` | `main`, `preload`, `renderer` çıktılarını derler ve Electron uygulamasını geliştirme modunda başlatır. |
 | `npm run build` | `dist/` altına derleme üretir (`NODE_ENV=production npm run build` ile production build). |
 | `npm start` | Derler ve Electron uygulamasını başlatır. |
+| `npm run package:rpm` | Kurulabilir Fedora paketini `out/` altında üretir. |
 | `npm run typecheck` | TypeScript `strict` tip denetimini çalıştırır. |
 | `npm run lint` | ESLint kurallarını kontrol eder. |
 | `npm run format` | Prettier ile kod biçimlendirmesini uygular. |
 | `npm run format:check` | Prettier biçim kontrolünü çalıştırır. |
 | `npm test` | Vitest birim ve güvenlik testlerini çalıştırır. |
+| `npm run test:electron` | Gerçek Electron ile yerel uçtan uca test (önce derleme gerekir; başsız ortamda `CONTEXT_BROWSER_QA_HEADLESS=1`). |
+| `npm run release:check` | Tip, test, lint, biçim, üretim derlemesi ve sürüm denetimlerinin tümü. |
+| `npm run preview:build` | Örnek verili, tek dosyalık çevrimdışı arayüz önizlemesi üretir. |
 
-## Klavye Kısayolları
+### Klasörler
 
-- `Ctrl/Cmd + T`: Yeni sekme aç
-- `Ctrl/Cmd + W`: Aktif sekmeyi kapat
-- `Ctrl/Cmd + L`: Adres çubuğuna odaklan
-- `Ctrl/Cmd + R` veya `F5`: Aktif sekmeyi yenile
-- `Alt + Sol` / `Alt + Sağ`: Geri / İleri
-- Sekme odağında `Sol/Sağ/Home/End`: Sekmeler arasında gezin
-- Sekme odağında `Alt + Shift + Sol/Sağ`: Sekmeyi sola/sağa taşı (sıralama; fare ile sürükle-bırak da desteklenir)
+- `src/main/`: Pencere, sekme yöneticisi, gezinme politikası, okuma modu ve IPC uçları.
+- `src/main/context-engine/`: Arama sağlayıcıları, kümeleme, önbellek, kota ve benzerlik.
+- `src/main/context-integration/`: Motorun IPC'ye bağlanması, SQLite geçmişi, defter ve sayfa cevapları.
+- `src/main/services/`: Yerel servisleri bulan, başlatan ve izleyen kod.
+- `src/preload/`: Arayüze sunulan dar kapsamlı `window.contextBrowser` API'si.
+- `src/renderer/`: Sekme şeridi, adres/arama çubuğu ve grafik arayüzü.
+- `src/shared/`: Ortak IPC sözleşmeleri ve doğrulayıcılar.
+- `engine/`: Sayfaları okuyan Python cevap motoru ve deneyleri ([README](engine/README.md)).
+- `packaging/`: RPM tanımı, simge ve SearXNG ayarı.
+- `tests/`: Birim ve güvenlik testleri.
+- `docs/`, `phases/`: Rehber, mimari, güvenlik ve aşama belgeleri.
+- `AGENTS.md`: Yapay zekâ ajanları için depo kuralları.
 
-## Bilinen Sınırlamalar (Aşama 1)
+### Aşamalar ve ekip
 
-- Adres çubuğu yalnızca geçerli `http://` ve `https://` URL'lerini (veya `example.com` gibi geçerli alan adlarını `https://` ön ekiyle) kabul eder; serbest metin arama sorguları desteklenmez.
-- Dosya indirmeleri (`will-download`) ve uzak sayfa izin istekleri (kamera, mikrofon, konum, bildirim vb.) Aşama 1'de güvenlik nedeniyle varsayılan olarak engellenir.
-- Sekme geçmişi/oturumu uygulama kapandığında kalıcı olarak saklanmaz (`context-browser-web` izole oturum bölümü kullanılır).
-- Yer imleri, eklenti desteği, not/bağlam sistemi ve otomatik güncelleme bu aşamanın kapsamı dışındadır.
+| Aşama | Kapsam | Sorumlu | Belge |
+| --- | --- | --- | --- |
+| 1 | Electron çekirdeği, güvenli IPC, adres çubuğu, `WebContentsView` sekmeleri | İsmail Şaban Yıldırım | [Devir notu](phases/phase-01-foundation/HANDOFF.md) |
+| 2 | Arama sağlayıcıları, bağlam kümeleme, önbellek ve kota, haritalar arası benzerlik | Muharrem Ünal | [Devir notu](phases/phase-02-context-engine/HANDOFF.md) |
+| 3 | Graph Studio arayüzü, birleşik adres/arama çubuğu, SQLite geçmişi | Yusuf Emin Kavak | [Görevler](phases/phase-03-renderer/TODO.md) |
 
-## Aşama 1 kabul ölçütleri
+## Bilinen sınırlamalar
 
-- [x] Uygulama temiz kurulumdan geliştirme modunda açılıyor.
-- [x] Renderer, Node.js/Electron ayrıcalıklarına doğrudan erişemiyor.
-- [x] Renderer ile main arasındaki tüm yetkili iletişim dar kapsamlı preload API'si üzerinden yapılıyor.
-- [x] Yeni sekme açma, sekme değiştirme, kapatma ve sıralama çalışıyor.
-- [x] Adres çubuğu URL'yi doğrulayıp güvenli biçimde gezinme başlatıyor.
-- [x] Sekme başlığı ve yükleme durumu arayüze aktarılıyor.
-- [x] Sekme kapatıldığında ilgili `WebContentsView` ve listener'lar temizleniyor.
-- [x] Temel güvenlik kontrolleri ve testler geçiyor.
-- [x] README, mimari notlar ve bilinen sınırlamalar yazılmış.
-- [x] GitHub'a Aşama 1 teslimi olarak push edilmiş (`feat/electron-core`).
-
-## Klasörler
-
-- `src/main/`: Ana pencere, `WebContentsView` sekme yöneticisi, URL/navigasyon politikası ve IPC handler'ları.
-- `src/preload/`: `contextBridge` üzerinden sunulan dar kapsamlı `window.contextBrowser` API'si.
-- `src/renderer/`: Sekme şeridi, adres çubuğu ve gezinme kontrollerini içeren izole uygulama arayüzü.
-- `src/shared/`: Ortak IPC sözleşmeleri, argüman doğrulayıcıları ve güvenli loglama araçları.
-- `tests/`: URL doğrulama, navigasyon/popup politikası, IPC doğrulama/yetkilendirme ve `TabManager` yaşam döngüsü testleri.
-- `phases/phase-01-foundation/`: Aşama 1'in TODO listesi ve ortaklara devir notu.
-- `docs/`: Mimari kararlar, güvenlik kontrol listesi ve Definition of Done.
-- `AGENTS.md`: Ajan için depo çalışma kuralları.
+- Cevaplar, özetler ve tablolar yerel modelle hazırlanır. Kaynakla karşılaştırma hatayı azaltır, sıfırlamaz.
+- Bazı siteler okunmayı reddeder. Alıntıya kaydırma da sayfa değiştiyse veya site engelliyorsa çalışmaz.
+- Alakasız sayfa elemesi yalnız ilk 20 sonuca bakar; cevap motoru kapalıysa hiçbir sayfa gizlenmez.
+- Geçmiş (40 harita), defter (500 kayıt), yer imleri (200) ve açık sekmeler (30) kullanıcı verisi klasöründe şifresiz tutulur.
+- Yer imlerinde klasör ve içe/dışa aktarma yoktur.
+- İndirme sürerken pencere kapatılırsa uygulama sorar; kapatılan indirme yarım kalır.
+- Yalnız `http(s)` adresleri açılır. Kamera, mikrofon, konum ve bildirim istekleri engellenir.
+- Pencerenin boyutu hatırlanır, ekrandaki yeri hatırlanmaz.
+- Kota sayacı oturum içidir; sağlayıcının gerçek kullanımını veya faturasını göstermez.
+- Üretimde kümeleme yerel TF-IDF ile yapılır; bulut LLM ve Ollama kümeleyicileri kodda bulunur ama bağlı değildir.
+- Eklenti desteği, kullanıcı hesabı, eşitleme ve otomatik güncelleme yoktur.

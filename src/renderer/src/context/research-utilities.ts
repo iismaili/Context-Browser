@@ -1,3 +1,5 @@
+import { foldTurkish } from '../../../main/context-engine/query-relevance';
+import type { ContextMap } from '../../../shared/context-contracts';
 import {
   ENTITY_ID_PATTERN,
   MIN_CROSS_LINK_SIMILARITY,
@@ -218,4 +220,12 @@ export function isValidCacheSnapshot(stats: CacheStatsSnapshot): boolean {
       stats.hitRate - (stats.hits + stats.misses ? stats.hits / (stats.hits + stats.misses) : 0),
     ) <= 0.0001
   );
+}
+
+/** Every typed word must appear in the search or in one of its topics. */
+export function matchesHistory(map: ContextMap, text: string): boolean {
+  const content = foldTurkish([map.query, ...map.nodes.map((node) => node.label)].join(' '));
+  return foldTurkish(text)
+    .split(/\s+/)
+    .every((word) => content.includes(word));
 }

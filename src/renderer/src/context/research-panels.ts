@@ -3,43 +3,29 @@ import type {
   ConnectionTestResult,
   ContextMap,
 } from '../../../shared/context-contracts';
+import type { AnswersState } from '../../../shared/page-answers';
+import type { SetSiteRequest, SitePreferences } from '../../../shared/site-preferences';
+import type { ServiceId, ServiceState, ServiceStatus } from '../../../shared/local-services';
 import type { ContextClient } from './context-client';
 import type { ContextWorkspaceController } from './workspace-controller';
+import { button, confirmButton, date, el } from './panel-elements';
 import {
   CrossLinkPager,
   formatSimilarity,
   isValidCacheSnapshot,
+  matchesHistory,
   ProviderProbe,
   PROVIDERS,
   type CrossLinkState,
   type ProbeState,
 } from './research-utilities';
 
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className = '',
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-function button(text: string, className = 'cb-r04-button'): HTMLButtonElement {
-  const node = el('button', className, text);
-  node.type = 'button';
-  return node;
-}
 function option(value: string, text: string): HTMLOptionElement {
   const node = el('option', '', text);
   node.value = value;
   return node;
 }
 const number = (value: number) => new Intl.NumberFormat('tr-TR').format(value);
-const date = (value: string) =>
-  new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(value),
-  );
 const utc = (value: string) =>
   new Intl.DateTimeFormat('tr-TR', {
     dateStyle: 'medium',
@@ -80,7 +66,25 @@ export function mountHistoryPanel(opts: HistoryOptions) {
     sync();
   }
   const refreshHistory = button('Geçmişi yenile');
-  heading.append(intro, refreshHistory);
+  const clearHistory = confirmButton('Tüm geçmişi sil', () => void remove(null));
+  const headingActions = el('div', 'cb-r04-provider-controls');
+  headingActions.append(refreshHistory);
+  if (opts.client.deleteHistory) headingActions.append(clearHistory.node);
+  heading.append(intro, headingActions);
+  async function remove(mapId: string | null) {
+    root.inert = true;
+    const result = await opts.controller.deleteHistory(mapId);
+    root.inert = false;
+    if (disposed || !result) return;
+    sync();
+    historyStatus.textContent = !result.ok
+      ? result.error.message
+      : (mapId === null ? 'Tüm geçmiş silindi.' : 'Araştırma silindi.') +
+        (opts.controller.getState().notebook?.length ? ' Deftere eklediklerin duruyor.' : '') +
+        (result.data.answersDeleted
+          ? ''
+          : ' Okunan sayfa cevapları silinemedi: araştırma motoru kapalı.');
+  }
   const grid = el('div', 'cb-r04-history-grid');
   const history = el('section', 'cb-r04-panel');
   const count = el('span', 'cb-section-count', '0');
@@ -92,7 +96,28 @@ export function mountHistoryPanel(opts: HistoryOptions) {
     'cb-r04-muted',
     'Henüz araştırma yok. Arama yaptığında burada görünecek.',
   );
-  history.append(historyHead, noHistory, historyList);
+  const filter = el('input', 'cb-map-filter cb-r04-history-filter');
+  filter.type = 'search';
+  filter.placeholder = 'Geçmişte ara…';
+  filter.setAttribute('aria-label', 'Geçmişte ara');
+  const noMatch = el('p', 'cb-r04-muted', 'Eşleşen araştırma yok.');
+  noMatch.setAttribute('role', 'status');
+  history.append(historyHead, filter, noHistory, noMatch, historyList);
+  function applyFilter() {
+    const text = filter.value.trim();
+    let shown = 0;
+    // Rows are drawn in the order of the maps.
+    maps.forEach((map, index) => {
+      const visible = matchesHistory(map, text);
+      if (visible) shown += 1;
+      const row = historyList.children[index];
+      if (row instanceof HTMLElement) row.hidden = !visible;
+    });
+    filter.hidden = maps.length === 0;
+    noMatch.hidden = maps.length === 0 || shown > 0;
+    count.textContent = text ? `${number(shown)} / ${number(maps.length)}` : number(maps.length);
+  }
+  filter.addEventListener('input', applyFilter);
   const links = el('section', 'cb-r04-panel');
   const linksHead = el('div', 'cb-section-heading');
   const refresh = button('Bağlantıları yenile');
@@ -213,7 +238,7 @@ export function mountHistoryPanel(opts: HistoryOptions) {
     );
     if (signature !== nextSignature) {
       signature = nextSignature;
-      count.textContent = number(maps.length);
+      clearHistory.node.disabled = maps.length === 0;
       noHistory.hidden = maps.length > 0;
       historyList.replaceChildren();
       for (const map of maps) {
@@ -230,8 +255,18 @@ export function mountHistoryPanel(opts: HistoryOptions) {
         if (map.cached) meta.append(el('span', 'cb-r04-cache-tag', 'Önbellekten'));
         entry.append(dot, copy, meta);
         entry.addEventListener('click', () => select(map.id));
-        historyList.append(entry);
+        const row = el('div', 'cb-r04-history-row');
+        row.append(entry);
+        if (opts.client.deleteHistory) {
+          const erase = button('×', 'cb-r04-history-delete');
+          erase.setAttribute('aria-label', `${map.query} araştırmasını sil`);
+          erase.title = 'Geçmişten sil';
+          erase.addEventListener('click', () => void remove(map.id));
+          row.append(erase);
+        }
+        historyList.append(row);
       }
+      applyFilter();
       if (!maps.some((map) => map.id === selectedId)) select(maps[0]?.id ?? null);
       else updateHistoryButtons();
     }
@@ -260,6 +295,7 @@ export function mountHistoryPanel(opts: HistoryOptions) {
     },
     destroy: () => {
       disposed = true;
+      clearHistory.reset();
       pager.dispose();
     },
   };
@@ -283,12 +319,33 @@ const statuses: Record<ConnectionTestResult['status'], string> = {
   auth_error: 'Kimlik doğrulama hatası',
   rate_limited: 'İstek sınırı doldu',
 };
+export const SERVICE_NAMES: Record<ServiceId, string> = {
+  search: 'Arama (SearXNG)',
+  model: 'Yapay zekâ modeli (Ollama)',
+  answers: 'Cevap motoru',
+};
+const serviceStates: Record<ServiceState, string> = {
+  starting: 'Başlatılıyor…',
+  running: 'Çalışıyor',
+  external: 'Çalışıyor (uygulama dışından açılmış)',
+  missing: 'Kurulu değil',
+  failed: 'Başlatılamadı',
+};
+const answerStates: Record<AnswersState, string> = {
+  ready: 'Çalışıyor',
+  'no-model': 'Servis açık, ama yerel model hazır değil. Ollama’yı başlatın.',
+  unreachable: 'Kapalı. Grafik çalışır, ama konular okunamaz.',
+  off: 'Yapılandırılmadı. Kurulum adımları README dosyasında.',
+};
 const fallbackNames = { tfidf: 'TF-IDF', ollama: 'Ollama', llm: 'Cloud LLM' };
 interface SettingsOptions {
   client: ContextClient;
   testAvailable: boolean;
   preview: boolean;
   previewCache?: CacheStatsSnapshot;
+  /** Resolves to false when the data could not be removed. */
+  clearSiteData?: () => Promise<boolean>;
+  setSite: (request: SetSiteRequest) => Promise<boolean>;
 }
 export function mountSettingsPanel(opts: SettingsOptions) {
   const root = el('section', 'cb-r04-page');
@@ -397,6 +454,168 @@ export function mountSettingsPanel(opts: SettingsOptions) {
   }
   renderCache(cache);
   grid.append(provider, quotaPanel, cachePanel);
+  const { answersStatus } = opts.client;
+  let refreshAnswers = () => {};
+  if (answersStatus) {
+    const panel = el('section', 'cb-r04-panel');
+    const state = el('p', 'cb-r04-status');
+    state.setAttribute('role', 'status');
+    const check = button('Yeniden denetle');
+    let checking = false;
+    refreshAnswers = () => {
+      if (checking) return;
+      checking = check.disabled = true;
+      state.dataset['state'] = 'loading';
+      state.textContent = 'Denetleniyor…';
+      void answersStatus().then((result) => {
+        checking = check.disabled = false;
+        const current = result.ok ? result.data.state : 'unreachable';
+        state.dataset['state'] = current === 'ready' ? 'ok' : 'unavailable';
+        state.textContent = answerStates[current];
+      });
+    };
+    check.addEventListener('click', refreshAnswers);
+    const actions = el('div', 'cb-r04-provider-controls');
+    actions.append(check);
+    panel.append(
+      el('h3', '', 'Cevap motoru'),
+      el('p', 'cb-r04-muted', 'Konulardaki sayfaları bu bilgisayarda okuyup cevapları çıkarır.'),
+      state,
+      actions,
+    );
+    provider.after(panel);
+  }
+  const { services, restartService } = opts.client;
+  let refreshServices = () => {};
+  let servicesTimer: ReturnType<typeof setTimeout> | undefined;
+  if (services && restartService) {
+    const panel = el('section', 'cb-r04-panel');
+    const rows = el('div', 'cb-service-list');
+    let shown = '';
+    const apply = (list: readonly ServiceStatus[]) => {
+      panel.hidden = list.length === 0;
+      clearTimeout(servicesTimer);
+      if (cacheDisposed) return;
+      if (list.some(({ state }) => state === 'starting') && root.isConnected && !root.hidden)
+        servicesTimer = setTimeout(refreshServices, 1_000);
+      // Keep the focused button while nothing changed.
+      const next = JSON.stringify(list);
+      if (next === shown) return;
+      if (shown) refreshAnswers();
+      shown = next;
+      rows.replaceChildren(
+        ...list.map(({ id, state, detail }) => {
+          const row = el('div', 'cb-service');
+          const status = el('p', 'cb-r04-status', serviceStates[state]);
+          status.dataset['state'] =
+            state === 'starting'
+              ? 'loading'
+              : state === 'running' || state === 'external'
+                ? 'ok'
+                : 'unavailable';
+          row.append(el('strong', '', SERVICE_NAMES[id]), status);
+          if (detail) row.append(el('p', 'cb-r04-muted', detail));
+          if (state !== 'external' && state !== 'starting') {
+            const again = button('Yeniden başlat');
+            again.setAttribute('aria-label', `${SERVICE_NAMES[id]}: yeniden başlat`);
+            again.addEventListener('click', () => {
+              again.disabled = true;
+              void restartService(id).then((result) => {
+                if (result.ok) apply(result.data);
+                else again.disabled = false;
+              });
+            });
+            row.append(again);
+          }
+          return row;
+        }),
+      );
+    };
+    refreshServices = () => {
+      void services().then((result) => {
+        if (result.ok) apply(result.data);
+      });
+    };
+    panel.hidden = true;
+    panel.append(
+      el('h3', '', 'Yerel servisler'),
+      el('p', 'cb-r04-muted', 'Uygulamayla birlikte açılır, çökerse yeniden başlatılır.'),
+      rows,
+    );
+    provider.before(panel);
+  }
+  const { sites: readSites, setSite } = opts.client;
+  let refreshSites = () => {};
+  if (readSites && setSite) {
+    const panel = el('section', 'cb-r04-panel');
+    const list = el('div', 'cb-site-list');
+    const renderSites = ({ blocked, preferred }: SitePreferences) => {
+      const row = (title: string, hosts: readonly string[]) => {
+        const group = el('div', 'cb-highlight-row');
+        group.append(
+          el('span', 'cb-highlight-title', title),
+          ...hosts.map((host) => {
+            const remove = button(`${host} ×`);
+            remove.className = 'cb-highlight';
+            remove.title = 'Tercihi kaldır';
+            remove.setAttribute('aria-label', `${host} tercihini kaldır`);
+            remove.addEventListener('click', () => {
+              remove.disabled = true;
+              void opts.setSite({ host, preference: null }).then(refreshSites);
+            });
+            return remove;
+          }),
+        );
+        return hosts.length ? [group] : [];
+      };
+      const rows = [...row('Gösterilmeyen', blocked), ...row('Öne alınan', preferred)];
+      list.replaceChildren(
+        ...(rows.length ? rows : [el('p', 'cb-r04-muted', 'Henüz bir tercih yok.')]),
+      );
+    };
+    refreshSites = () => {
+      void readSites().then((result) => {
+        if (result.ok) renderSites(result.data);
+      });
+    };
+    panel.append(
+      el('h3', '', 'Site tercihleri'),
+      el(
+        'p',
+        'cb-r04-muted',
+        'Grafikte bir kaynağa sağ tıklayıp siteyi gizle veya öne al. Buradan geri alabilirsin.',
+      ),
+      list,
+    );
+    grid.append(panel);
+  }
+  const { clearSiteData } = opts;
+  let resetClear = () => {};
+  if (clearSiteData) {
+    const panel = el('section', 'cb-r04-panel');
+    const siteNote = el(
+      'p',
+      'cb-r04-muted',
+      'Site girişleri ve çerezler bu bilgisayarda saklanır. Silince tüm sitelerden çıkış yapılır.',
+    );
+    siteNote.setAttribute('role', 'status');
+    const { node: clear, reset } = confirmButton('Site verilerini sil', () => {
+      clear.disabled = true;
+      void clearSiteData()
+        .catch(() => false)
+        .then((done) => {
+          clear.disabled = false;
+          siteNote.textContent = done
+            ? 'Site verileri silindi. Açık sayfaları yenileyin.'
+            : 'Site verileri silinemedi. Yeniden deneyin.';
+        });
+    });
+    resetClear = reset;
+    const actions = el('div', 'cb-r04-provider-controls');
+    actions.append(clear);
+    panel.append(el('h3', '', 'Site verileri'), siteNote, actions);
+    grid.append(panel);
+  }
   root.append(heading, grid);
 
   const probe = new ProviderProbe(opts.client, render);
@@ -478,9 +697,16 @@ export function mountSettingsPanel(opts: SettingsOptions) {
   render(probe.getState());
   return {
     element: root,
-    show: () => void updateCache(),
+    show: () => {
+      void updateCache();
+      refreshAnswers();
+      refreshSites();
+      refreshServices();
+    },
     destroy: () => {
+      clearTimeout(servicesTimer);
       cacheDisposed = true;
+      resetClear();
       probe.dispose();
     },
   };

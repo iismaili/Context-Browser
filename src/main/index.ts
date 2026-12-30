@@ -1,5 +1,6 @@
 import { app, BrowserWindow } from 'electron';
 import { createLogger, sanitizeErrorMessage } from '../shared/logger';
+import { startLocalServices, stopLocalServices } from './services';
 import { APP_ID, APP_PRODUCT_NAME, createMainWindow } from './window';
 
 const logger = createLogger('main');
@@ -29,9 +30,20 @@ app.on('web-contents-created', (_event, contents) => {
   });
 });
 
+// Two copies would write the same history and settings files.
+const isFirst = app.requestSingleInstanceLock();
+if (!isFirst) app.quit();
+app.on('second-instance', () => {
+  const [window] = BrowserWindow.getAllWindows();
+  if (window?.isMinimized()) window.restore();
+  window?.focus();
+});
+
 void app
   .whenReady()
   .then(() => {
+    if (!isFirst) return;
+    startLocalServices();
     createMainWindow();
 
     app.on('activate', () => {
@@ -46,6 +58,16 @@ void app
     });
     app.quit();
   });
+
+let servicesStopped = false;
+app.on('will-quit', (event) => {
+  if (servicesStopped) return;
+  event.preventDefault();
+  void stopLocalServices().finally(() => {
+    servicesStopped = true;
+    app.quit();
+  });
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

@@ -1,0 +1,3 @@
+# What the answer service needs; the experiments in README.md name their own extras.
+beautifulsoup4==4.15.0
+numpy==2.6.0

@@ -1,5 +1,7 @@
 dist/
+out/
 node_modules/
 coverage/
 package-lock.json
+engine/
 *.md
