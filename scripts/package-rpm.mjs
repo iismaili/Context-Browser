@@ -15,9 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const engine = path.resolve(
-  process.env.CONTEXT_BROWSER_ENGINE_DIR ?? path.join(root, '../context-ai'),
-);
+const engine = path.resolve(process.env.CONTEXT_BROWSER_ENGINE_DIR ?? path.join(root, 'engine'));
 const out = path.join(root, 'out');
 const stage = path.join(out, 'stage');
 const target = path.join(stage, 'opt/context-browser');

@@ -37,9 +37,32 @@ Araştırma bu bilgisayardaki üç programı kullanır. Uygulama açılırken bu
 | --- | --- | --- |
 | Arama (SearXNG) | `127.0.0.1:8888` | `~/.local/share/context-ai-searxng`, ayarı `~/.config/context-ai-searxng/settings.yml` |
 | Model (Ollama) | `127.0.0.1:11529`; yalnız `11434` açıksa o | `PATH`, `~/.local/bin`, `/usr/local/bin`, `/usr/bin` |
-| Cevap motoru | `127.0.0.1:8767` | Kurulu uygulamanın içinde; geliştirmede yandaki `context-ai` klasörü |
+| Cevap motoru | `127.0.0.1:8767` | Kurulu uygulamanın içinde; geliştirmede bu depodaki `engine` klasörü |
 
 Durum ve "Yeniden başlat" düğmesi Kontrol merkezi → Ayarlar → "Yerel servisler" bölümündedir. Model bir kez indirilmelidir (4,7 GB): `ollama pull qwen2.5:7b`. Ollama 11529'da çalışıyorsa komutun başına `OLLAMA_HOST=127.0.0.1:11529` ekleyin.
+
+İlk kurulum (Linux; `git`, `curl`, `openssl`, Python 3.12 ve PDF okumak için `poppler-utils` gerekir):
+
+```bash
+# Cevap motoru
+python3 -m venv engine/.venv
+engine/.venv/bin/pip install -r engine/requirements.txt
+
+# Arama
+git clone https://github.com/searxng/searxng.git ~/.local/share/context-ai-searxng
+git -C ~/.local/share/context-ai-searxng checkout 520f91e
+sed -i 's/^DEFAULT_IMPERSONATE = "chrome"/DEFAULT_IMPERSONATE = "none"/' ~/.local/share/context-ai-searxng/searx/network/client.py
+python3 -m venv ~/.local/share/context-ai-searxng/.venv
+~/.local/share/context-ai-searxng/.venv/bin/pip install -r ~/.local/share/context-ai-searxng/requirements.txt -r ~/.local/share/context-ai-searxng/requirements-server.txt
+mkdir -p ~/.config/context-ai-searxng
+sed "s/CHANGE_ME/$(openssl rand -hex 32)/" packaging/searxng-settings.yml > ~/.config/context-ai-searxng/settings.yml
+
+# Uygulama ayarı ve model
+cp .env.example .env
+ollama pull qwen2.5:7b
+```
+
+`.env` içinde `CONTEXT_BROWSER_SEARXNG_ORIGIN` ve `CONTEXT_BROWSER_ANSWERS_ORIGIN` boş bırakılırsa uygulama yukarıdaki yerel adresleri kullanır.
 
 Ayarlar `.env` dosyasından veya süreç ortamından okunur; `.env` yalnız `npm run dev` ve `npm start` ile yüklenir ve git'e eklenmez.
 

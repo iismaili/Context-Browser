@@ -203,6 +203,17 @@ describe('finding the services', () => {
     expect(JSON.stringify(found)).not.toContain('gizli');
   });
 
+  it('uses the engine of this repository before a neighbouring copy', () => {
+    const { put, places } = setup();
+    put('context-ai/evaluation/answer_pages.py');
+    const own = put(
+      path.relative(places.home, places.appPath) + '/engine/evaluation/answer_pages.py',
+    );
+    put('bin/python3');
+    const answers = localServices(places, 1).find(({ id }) => id === 'answers');
+    expect(answers?.cwd).toBe(path.resolve(own, '../..'));
+  });
+
   it('prefers the engine inside the installed app and gives it a writable folder', () => {
     const { put, places } = setup();
     put('context-ai/evaluation/answer_pages.py');

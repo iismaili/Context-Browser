@@ -132,6 +132,7 @@ export function localServices(places: Places, ollamaPort: number): ServiceDefini
     const folder = [
       env['CONTEXT_BROWSER_ENGINE_DIR'] ?? '',
       bundled,
+      path.join(appPath, 'engine'),
       path.resolve(appPath, '../context-ai'),
     ].find((dir) => dir && existsSync(path.join(dir, 'evaluation/answer_pages.py')));
     const own = folder ? path.join(folder, '.venv/bin/python') : '';

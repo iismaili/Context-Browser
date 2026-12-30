@@ -1,0 +1,524 @@
+[
+{
+"id": 1,
+"question": "Kızılkum Plajı Bartın merkezine kaç kilometre?",
+"answer": "25",
+"group": "ayar"
+},
+{
+"id": 1,
+"question": "Ulus ilçesi Bartın'a ne kadar uzak?",
+"answer": "38",
+"group": "ayar"
+},
+{
+"id": 4,
+"question": "Kapadokya ne zaman UNESCO Dünya Mirası oldu?",
+"answer": "1985",
+"group": "ayar"
+},
+{
+"id": 4,
+"question": "Balım Sultan Türbesi ne zaman yapıldı?",
+"answer": "1519",
+"group": "ayar"
+},
+{
+"id": 5,
+"question": "1980'de Vehbi Koç Vakfı'nın açtığı müze hangisi?",
+"answer": "Sadberk",
+"group": "ayar"
+},
+{
+"id": 8,
+"question": "Cilo Dağı yükseklikte kaçıncı sırada?",
+"answer": "\\b2\\b|ikinci",
+"group": "ayar"
+},
+{
+"id": 8,
+"question": "Küçük Tendürek kaç metre?",
+"answer": "3291",
+"group": "ayar"
+},
+{
+"id": 11,
+"question": "Marul için kaç litrelik saksı gerekir?",
+"answer": "5.*10",
+"group": "ayar"
+},
+{
+"id": 11,
+"question": "Domates için ne kadar büyük bir saksı lazım?",
+"answer": "15.*25",
+"group": "ayar"
+},
+{
+"id": 13,
+"question": "Fatih Sultan Mehmed kaç dil bilirdi?",
+"answer": "\\b7\\b|yedi",
+"group": "ayar"
+},
+{
+"id": 13,
+"question": "IV. Murad neleri yasakladı?",
+"answer": "tütün",
+"group": "ayar"
+},
+{
+"id": 16,
+"question": "Fotosentez en hızlı hangi sıcaklıkta olur?",
+"answer": "25",
+"group": "ayar"
+},
+{
+"id": 16,
+"question": "Fotosentezde açığa çıkan oksijen nereden gelir?",
+"answer": "\\bsu|H ?2 ?O",
+"group": "ayar"
+},
+{
+"id": 17,
+"question": "Hiperenflasyon ne demek?",
+"answer": "50|hızlı|yüksek",
+"group": "ayar"
+},
+{
+"id": 19,
+"question": "Yapay zeka terimini ilk kim kullandı?",
+"answer": "McCarthy",
+"group": "ayar"
+},
+{
+"id": 22,
+"question": "Kombucha için kaç çay poşeti gerekir?",
+"answer": "\\b7\\b",
+"group": "ayar"
+},
+{
+"id": 23,
+"question": "100 gram yaş maya kaç gram kuru maya eder?",
+"answer": "40",
+"group": "ayar"
+},
+{
+"id": 25,
+"question": "Büyük log dosyaları nasıl bulunur?",
+"answer": "find",
+"group": "ayar"
+},
+{
+"id": 25,
+"question": "apt clean komutu güvenli mi?",
+"answer": "güvenli",
+"group": "ayar"
+},
+{
+"id": 26,
+"question": "Çimen lekesinde bulaşık deterjanı ne kadar bekletilir?",
+"answer": "20",
+"group": "ayar"
+},
+{
+"id": 28,
+"question": "Troposfer kaç kilometreye kadar uzanır?",
+"answer": "15",
+"group": "ayar"
+},
+{
+"id": 28,
+"question": "Gün batımında gökyüzü neden kızarır?",
+"answer": "mavi|kırmızı|kızıl",
+"group": "ayar"
+},
+{
+"id": 29,
+"question": "Batı Roma'nın son imparatoru kimdi?",
+"answer": "Romulus",
+"group": "ayar"
+},
+{
+"id": 31,
+"question": "İstanbul'u kim fethetti?",
+"answer": "Mehme",
+"group": "ayar"
+},
+{
+"id": 32,
+"question": "Everest'e ilk kim tırmandı?",
+"answer": "Hillary|Tenzing",
+"group": "ayar"
+},
+{
+"id": 32,
+"question": "Everest'e çıkan ilk kadın kim?",
+"answer": "Tabei",
+"group": "ayar"
+},
+{
+"id": 34,
+"question": "M.2 SSD nereye takılır?",
+"answer": "anakart",
+"group": "ayar"
+},
+{
+"id": 35,
+"question": "Şarj noktası sayısı bir yılda ne kadar arttı?",
+"answer": "40|39,9",
+"group": "ayar"
+},
+{
+"id": 1,
+"question": "Bartın belediye başkanı kaç yaşında?",
+"answer": "",
+"group": "ayar"
+},
+{
+"id": 4,
+"question": "Kapadokya'da metro hattı var mı?",
+"answer": "",
+"group": "ayar"
+},
+{
+"id": 8,
+"question": "Cilo Dağı'na teleferik bileti kaç lira?",
+"answer": "",
+"group": "ayar"
+},
+{
+"id": 11,
+"question": "Balkonda muz yetiştirmek için kaç yıl gerekir?",
+"answer": "",
+"group": "ayar"
+},
+{
+"id": 13,
+"question": "Fatih Sultan Mehmed'in boyu kaç santimdi?",
+"answer": "",
+"group": "ayar"
+},
+{
+"id": 16,
+"question": "Fotosentez kaçıncı sınıfta anlatılır?",
+"answer": "",
+"group": "ayar"
+},
+{
+"id": 17,
+"question": "2028 yılında enflasyon yüzde kaç olacak?",
+"answer": "",
+"group": "ayar"
+},
+{
+"id": 22,
+"question": "Bir bardak kombucha kaç kalori?",
+"answer": "",
+"group": "ayar"
+},
+{
+"id": 23,
+"question": "Ekmek makinesi kaç watt elektrik harcar?",
+"answer": "",
+"group": "ayar"
+},
+{
+"id": 28,
+"question": "Gökyüzünün ilk fotoğrafını kim çekti?",
+"answer": "",
+"group": "ayar"
+},
+{
+"id": 32,
+"question": "Everest'e tırmanırken hangi marka ayakkabı giyilir?",
+"answer": "",
+"group": "ayar"
+},
+{
+"id": 34,
+"question": "SSD'yi hangi ülke icat etti?",
+"answer": "",
+"group": "ayar"
+},
+{
+"id": 3,
+"question": "Hamsiköy'ün adı nereden geliyor?",
+"answer": "\\b5\\b|beş",
+"group": "ayrılmış"
+},
+{
+"id": 6,
+"question": "Safranbolu adını nereden alıyor?",
+"answer": "safran",
+"group": "ayrılmış"
+},
+{
+"id": 9,
+"question": "Geleceğe Dönüş'te zaman yolculuğunu kim yapıyor?",
+"answer": "Marty",
+"group": "ayrılmış"
+},
+{
+"id": 9,
+"question": "Paprika filmini kim yönetti?",
+"answer": "Satoshi",
+"group": "ayrılmış"
+},
+{
+"id": 12,
+"question": "Bir kivi günlük C vitamini ihtiyacının ne kadarını karşılar?",
+"answer": "140",
+"group": "ayrılmış"
+},
+{
+"id": 12,
+"question": "100 gram haşlanmış ıspanak C vitamini ihtiyacının ne kadarını karşılar?",
+"answer": "16",
+"group": "ayrılmış"
+},
+{
+"id": 15,
+"question": "Plank hareketinde ne kadar beklemek gerekir?",
+"answer": "30",
+"group": "ayrılmış"
+},
+{
+"id": 18,
+"question": "Kübit ile bit arasındaki fark ne?",
+"answer": "süperpoz|0",
+"group": "ayrılmış"
+},
+{
+"id": 18,
+"question": "Kuantum bilgisayarlar neden soğutuluyor?",
+"answer": "sıfır|273|gürültü|sıcaklık",
+"group": "ayrılmış"
+},
+{
+"id": 18,
+"question": "NIST kuantuma dayanıklı şifreleme standartlarını ne zaman yayımladı?",
+"answer": "2024",
+"group": "ayrılmış"
+},
+{
+"id": 21,
+"question": "Bitcoin ne zaman ortaya çıktı?",
+"answer": "2009|2008",
+"group": "ayrılmış"
+},
+{
+"id": 24,
+"question": "Kaç derecenin üstündeki ateş hayati tehlike taşır?",
+"answer": "40[.,]5",
+"group": "ayrılmış"
+},
+{
+"id": 24,
+"question": "Ateşli bebeğin odası kaç derece olmalı?",
+"answer": "23",
+"group": "ayrılmış"
+},
+{
+"id": 27,
+"question": "Kedi mırlaması saniyede kaç titreşimdir?",
+"answer": "25",
+"group": "ayrılmış"
+},
+{
+"id": 30,
+"question": "Migren atağı ne kadar sürer?",
+"answer": "72",
+"group": "ayrılmış"
+},
+{
+"id": 30,
+"question": "Kronik günlük baş ağrısı ne demek?",
+"answer": "15",
+"group": "ayrılmış"
+},
+{
+"id": 33,
+"question": "Anıtkabir'in yapımı ne zaman bitti?",
+"answer": "1953",
+"group": "ayrılmış"
+},
+{
+"id": 36,
+"question": "Yeni başlayanlar için hangisi daha kolay?",
+"answer": "Vue",
+"group": "ayrılmış"
+},
+{
+"id": 3,
+"question": "Trabzon'dan Rize'ye otobüs bileti kaç lira?",
+"answer": "",
+"group": "ayrılmış"
+},
+{
+"id": 9,
+"question": "Yıldızlararası filminin bütçesi ne kadardı?",
+"answer": "",
+"group": "ayrılmış"
+},
+{
+"id": 12,
+"question": "C vitamini hapı kaç liraya satılıyor?",
+"answer": "",
+"group": "ayrılmış"
+},
+{
+"id": 18,
+"question": "Bir kuantum bilgisayar kaç lira?",
+"answer": "",
+"group": "ayrılmış"
+},
+{
+"id": 21,
+"question": "Türkiye'de kaç blockchain mühendisi çalışıyor?",
+"answer": "",
+"group": "ayrılmış"
+},
+{
+"id": 24,
+"question": "Bebekler için hangi bez markası önerilir?",
+"answer": "",
+"group": "ayrılmış"
+},
+{
+"id": 27,
+"question": "Kediler günde kaç saat mırlar?",
+"answer": "",
+"group": "ayrılmış"
+},
+{
+"id": 33,
+"question": "Ankara'nın deniz seviyesinden yüksekliği nedir?",
+"answer": "",
+"group": "ayrılmış"
+},
+{
+"id": 36,
+"question": "React kursu kaç para?",
+"answer": "",
+"group": "ayrılmış"
+},
+{
+"id": 2,
+"question": "Ahmet Çelebi Camii hangi yılda yapıldı?",
+"answer": "1672",
+"group": "son"
+},
+{
+"id": 4,
+"question": "Kapadokya Roma eyaleti ne zaman oldu?",
+"answer": "\\b17\\b",
+"group": "son"
+},
+{
+"id": 5,
+"question": "Vehbi Koç Vakfı müzesi nerede bulunuyor?",
+"answer": "Sarıyer",
+"group": "son"
+},
+{
+"id": 7,
+"question": "Birleşmiş Milletler kaç yaşına kadar olanları çocuk sayar?",
+"answer": "18",
+"group": "son"
+},
+{
+"id": 8,
+"question": "Cilo Dağı'nın yüksekliği ne kadar?",
+"answer": "41",
+"group": "son"
+},
+{
+"id": 11,
+"question": "Havuç tohumlarının üstü ne kadar toprakla örtülür?",
+"answer": "1-2",
+"group": "son"
+},
+{
+"id": 13,
+"question": "Osmanlı Devleti'ni kim kurdu?",
+"answer": "Osman (Gazi|Bey)|Osman kurd",
+"group": "son"
+},
+{
+"id": 16,
+"question": "Bir bitki hücresinde kaç kloroplast bulunur?",
+"answer": "10",
+"group": "son"
+},
+{
+"id": 19,
+"question": "Yapay zeka terimi hangi yıl ortaya atıldı?",
+"answer": "1956",
+"group": "son"
+},
+{
+"id": 22,
+"question": "Kombucha çayı kaç dakika demlenir?",
+"answer": "20",
+"group": "son"
+},
+{
+"id": 27,
+"question": "Kediler rüya görür mü?",
+"answer": "rüya",
+"group": "son"
+},
+{
+"id": 28,
+"question": "Stratosfer kaç kilometrede biter?",
+"answer": "(?<!\\d)15\\D+50|^\\D*50\\D*$",
+"group": "son"
+},
+{
+"id": 32,
+"question": "Beck Weathers kaçıncı kampın yakınında bırakıldı?",
+"answer": "4",
+"group": "son"
+},
+{
+"id": 35,
+"question": "DC şarj soketi sayısı yüzde kaç arttı?",
+"answer": "42",
+"group": "son"
+},
+{
+"id": 2,
+"question": "Gaziantep'te metro bileti kaç lira?",
+"answer": "",
+"group": "son"
+},
+{
+"id": 7,
+"question": "Çocuk kitaplarının ortalama sayfa sayısı kaçtır?",
+"answer": "",
+"group": "son"
+},
+{
+"id": 16,
+"question": "Fotosentez formülünü kim yazdı?",
+"answer": "",
+"group": "son"
+},
+{
+"id": 19,
+"question": "Yapay zeka mühendisi maaşı ne kadar?",
+"answer": "",
+"group": "son"
+},
+{
+"id": 26,
+"question": "Çimen lekesi çıkaran deterjan kaç lira?",
+"answer": "",
+"group": "son"
+},
+{
+"id": 35,
+"question": "Elektrikli arabanın lastiği kaç yılda değişir?",
+"answer": "",
+"group": "son"
+}
+]
