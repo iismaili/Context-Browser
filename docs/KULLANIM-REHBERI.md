@@ -4,7 +4,7 @@ Bu rehber uygulamayı kullananlar içindir. Kurulum ve geliştirme bilgisi [READ
 
 **İçindekiler**
 
-1. [İlk araştırman](#1-ilk-araştırman)
+1. [Başlangıç: ilk araştırman](#1-başlangıç-ilk-araştırman)
 2. [Ekranı tanı](#2-ekranı-tanı)
 3. [Grafikte gezinme](#3-grafikte-gezinme)
 4. [Sayfaları okutma ve özet](#4-sayfaları-okutma-ve-özet)
@@ -20,7 +20,7 @@ Bu rehber uygulamayı kullananlar içindir. Kurulum ve geliştirme bilgisi [READ
 14. [Verilerin nerede durur](#14-verilerin-nerede-durur)
 15. [Sorun giderme](#15-sorun-giderme)
 
-## 1. İlk araştırman
+## 1. Başlangıç: ilk araştırman
 
 1. Üstteki kutuya bir konu veya soru yaz, örneğin `bartında ne yenir`, ve `Enter`'a bas.
 2. Sonuçlar grafik olarak açılır. Konulara ayrılmış hali için **Bağlam grafiği** düğmesine bas.
