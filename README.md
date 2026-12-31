@@ -18,44 +18,34 @@ Yapay zekâ modeli kendi bilgisayarında çalışır; okunan sayfalar, sorular v
 - **Alakasız sayfa eleme:** Konu dışı sonuçları gizler, gerektiğinde tek tıkla geri getirir.
 - **Okuma modu (`F9`):** Web sayfalarını betiksiz, sade okuma görünümünde açar.
 - **Günlük tarayıcı araçları:** Sekmeler, yer imleri, indirmeler, sayfa içi arama (`Ctrl + F`), yakınlaştırma, klavye kısayolları (`F1`) ve oturum geri yükleme.
-- **Tek tıklamalı kurulum sihirbazı (Fedora):** Eksik yerel bileşenleri (SearXNG, Ollama ve Qwen 2.5 7B) SHA-256 doğrulaması ve kaldığı yerden devam etme desteğiyle otomatik kurar.
+- **Kurulum sihirbazı (Windows, macOS, Linux):** Eksik yerel bileşenleri (SearXNG, Ollama, yanıt motoru paketleri ve Qwen 2.5 7B) SHA-256 doğrulaması ve kaldığı yerden devam etme desteğiyle otomatik kurar.
 
 ---
 
 ## 📋 Sistem Gereksinimleri
 
-Context Browser **Fedora Linux (`x86_64`)** üzerinde test edilmiştir. Windows ve macOS henüz desteklenmemektedir.
+Context Browser Windows, macOS ve Linux için paketlenir. Günlük kullanımda **Fedora Linux (`x86_64`)** üzerinde denenmiştir; diğer sistemlerde kurulum ve açılış GitHub Actions ile otomatik denenir.
 
 ### Donanım Gereksinimleri
 
 | Bileşen | Minimum (Yalnızca Tarayıcı) | Önerilen (Yerel Yapay Zekâ ile Tam Kullanım) |
 | --- | --- | --- |
-| **İşletim Sistemi** | Fedora Linux (`x86_64`) | Fedora Linux (`x86_64`, güncel sürüm) |
-| **İşlemci (CPU)** | 4 çekirdekli `x86_64` | 8+ çekirdekli modern `x86_64` |
+| **İşletim Sistemi** | Windows 10/11 (x64), macOS (Apple veya Intel), Linux (`x86_64`) | Güncel sürüm |
+| **İşlemci (CPU)** | 4 çekirdekli | 8+ çekirdekli modern işlemci |
 | **Bellek (RAM)** | 4 GB | **16 GB+** (GPU yoksa model RAM üzerinde ~6–8 GB kullanır) |
-| **Ekran Kartı (GPU)** | Gerekli değil | **6 GB+ VRAM** NVIDIA (CUDA) veya AMD (ROCm) GPU *(önerilir; CPU ile de çalışır ancak yanıtlar daha yavaştır)* |
-| **Boş Disk Alanı** | ~500 MB | **En az 11 GB** *(Ollama ~1,76 GB arşiv + Qwen 2.5 7B ~4,7 GB model + SearXNG ve çalışma önbelleği)* |
-| **İnternet** | Web araması için | İlk kurulum için **~6,5 GB indirme** (GitHub, PyPI ve Ollama kayıt servisine erişim) |
+| **Ekran Kartı (GPU)** | Gerekli değil | **6 GB+ VRAM** NVIDIA (CUDA) veya AMD (ROCm) GPU, ya da Apple işlemci *(önerilir; CPU ile de çalışır ancak yanıtlar daha yavaştır)* |
+| **Boş Disk Alanı** | ~500 MB | **En az 12 GB** *(Ollama ~1,76 GB arşiv + Qwen 2.5 7B ~4,7 GB model + SearXNG ve çalışma önbelleği)* |
+| **İnternet** | Web araması için | İlk kurulum için **Windows/Linux'ta ~7 GB, macOS'ta ~5 GB indirme** (GitHub, PyPI ve Ollama kayıt servisine erişim) |
 
 ### Yazılım Gereksinimleri
 
-#### 1. Hazır Fedora RPM Paketi ile Kurulum
+#### 1. Hazır Kurulum Dosyası ile Kurulum
 
-RPM paketi **Electron** ve **Python cevap motorunu (`engine/`)** kendi içinde taşır. Aşağıdaki sistem paketleri `dnf install` sırasında otomatik kurulur:
-
-| Paket | Amaç |
-| --- | --- |
-| `python3`, `python3-beautifulsoup4`, `python3-numpy` | Yerel sayfa okuma ve cevap motoru |
-| `python3.12`, `python-pip-wheel` | Yerel SearXNG sanal ortamı |
-| `curl`, `tar`, `zstd` | SHA-256 doğrulamalı bileşen indirme ve arşiv açma |
-| `poppler-utils` | PDF belgelerinden metin okuma (`pdftotext`) |
-| `util-linux` | Sistem süreç yardımcıları |
-
-Eksik olan **SearXNG**, **Ollama (`v0.40.26`)** ve **`qwen2.5:7b` (4,7 GB)** modeli, uygulama ilk kez açıldığında gelen kurulum sihirbazından tek tıkla kurulur.
+Önceden kurulması gereken bir şey yoktur; Python dahil gereken her şeyi [kurulum sihirbazı](#kurulum-sihirbazı) hazırlar. Linux paketleri `curl` gibi sistem araçlarını kendisi ister (AppImage'da `curl` kurulu olmalıdır).
 
 #### 2. Kaynak Koddan Derleme ve Geliştirme
 
-Yukarıdaki paketlere ek olarak şunlar gerekir:
+Şunlar gerekir:
 
 | Araç | Sürüm / Not |
 | --- | --- |
@@ -76,29 +66,61 @@ Yukarıdaki paketlere ek olarak şunlar gerekir:
 
 ## 🚀 Kurulum
 
-### Yöntem A — Fedora RPM Paketi ile Kurulum (Önerilen)
+### Yöntem A — Hazır Kurulum Dosyası (Önerilen)
 
-Depoyu klonlayıp kurulum paketini üretin ve `dnf` ile kurun:
+[Sürümler sayfasından](https://github.com/iismaili/Context-Browser/releases) sistemine uygun dosyayı indir ve kur:
+
+| Sistem | Dosya | İlk açılışta |
+| --- | --- | --- |
+| Windows 10/11 (x64) | `…-win-x64.exe` | "Windows bilgisayarınızı korudu" çıkarsa **Ek bilgi → Yine de çalıştır** |
+| macOS, Apple işlemci | `…-mac-arm64.dmg` | Uygulamalar klasörüne sürükle. Açılmazsa Sistem Ayarları → Gizlilik ve Güvenlik → **Yine de Aç** |
+| macOS, Intel işlemci | `…-mac-x64.dmg` | Aynı |
+| Ubuntu, Debian | `…-linux-amd64.deb` | `sudo apt install ./dosya.deb` |
+| Fedora | `context-browser-….rpm` | `sudo dnf install ./dosya.rpm` |
+| Diğer Linux | `…-linux-x86_64.AppImage` | Çalıştırma izni ver ve aç; sistemde `curl` olmalı |
+
+Sayfada henüz bir sürüm yoksa dosyayı [kendin üretebilirsin](#kurulum-dosyası-üretme). Uyarılar, paketler ücretli bir geliştirici sertifikasıyla imzalanmadığı için çıkar.
+
+### Kurulum sihirbazı
+
+Uygulama ilk açıldığında araştırma için gereken araçları denetler. **İndir ve kur** düğmesi eksikleri sırayla kurar:
+
+1. **SearXNG** (web araması) ve kendi Python ortamı
+2. **Ollama** (modeli çalıştıran program)
+3. **Yanıt motorunun** Python paketleri
+4. **Qwen 2.5 7B** modeli (4,7 GB)
+
+Bunlar olmadan araştırma çalışmadığı için ilk kurulum atlanamaz; **Çık** uygulamayı kapatır, sonraki açılışta sihirbaz geri gelir. Zaten kurulu olanlar korunur ve yeniden indirilmez.
+
+- Windows ve Linux'ta yaklaşık 7 GB, macOS'ta 5 GB indirilir. En az 12 GB boş alan ve 8 GB bellek önerilir.
+- Bilgisayarında Python kurulu olması gerekmez; sihirbaz kendi kopyasını kullanır, sistemindekini değiştirmez.
+- **Durdur** ile kesebilir, **Tekrar dene** ile sürdürebilirsin. Büyük dosyalar kaldığı yerden devam eder.
+- Araçlar kullanıcı verisi klasöründeki `components-v1` altına, model Ollama'nın kendi deposuna kurulur. Yönetici izni istenmez.
+- Sürümler sabittir; SearXNG, Ollama ve kurulum aracı arşivleri SHA-256 ile doğrulanır. GitHub, PyPI ve Ollama adreslerine erişim gerekir.
+
+### Kurulum dosyası üretme
+
+Her sistemin dosyası o sistemde üretilir ve `out/installers/` altına yazılır:
 
 ```bash
 git clone https://github.com/iismaili/Context-Browser.git
 cd Context-Browser
 npm install
 npx install-electron          # Electron ikilisi otomatik inmediyse
+npm run package
+```
+
+Fedora RPM'i için (`rpm-build` gerekir):
+
+```bash
 npm run package:rpm
 sudo dnf install ./out/context-browser-*.rpm
 ```
 
-Kurulumdan sonra uygulama menüsünden **Context Browser**'ı açın (veya `/opt/context-browser/context-browser` komutunu çalıştırın):
+`v0.7.0` gibi bir etiket gönderilince GitHub Actions üç sistemde de kurulumu dener, dosyaları üretir ve taslak bir sürüme ekler; Fedora RPM'i buna dahil değildir.
 
-1. İlk açılışta **Kurulum Sihirbazı** eksik SearXNG, Ollama ve `qwen2.5:7b` bileşenlerini listeler.
-2. **İndir ve kur** düğmesine basın. İndirilen SearXNG ve Ollama arşivleri SHA-256 ile doğrulanır; yarım kalan Ollama indirmeleri kaldığı yerden devam eder.
-3. Kurulum bitince **Başla** düğmesine basın. Sonraki açılışlarda yerel servisler otomatik yönetilir.
-
-> - **Şimdilik geç** ile kurulumu erteleyip doğrudan normal web tarayıcısı olarak kullanabilirsiniz; eksikler varsa sonraki açılışta sihirbaz yeniden açılır.
-> - Kurulum sihirbazının kurduğu araçlar profil içindeki `components-v1` klasöründe izole tutulur; sistemdeki mevcut kurulumlarınıza dokunmaz.
-> - **Güncelleme:** Yeni RPM'i kurduktan sonra çalışan uygulamayı kapatıp yeniden açın.
-> - **Kaldırma:** `sudo dnf remove context-browser` *(geçmiş, defter ve yer imleri `~/.config/Context Browser` altında korunur)*.
+> - **Güncelleme:** Yeni paketi kurduktan sonra çalışan uygulamayı kapatıp yeniden açın.
+> - **Kaldırma:** Geçmiş, defter ve yer imleri kullanıcı verisi klasöründe korunur (Linux'ta `~/.config/Context Browser`).
 
 ---
 
@@ -195,6 +217,8 @@ Araştırma özellikleri bu bilgisayarda yalnızca yerel arayüz (`127.0.0.1`) �
 | `npm run dev` | `main`, `preload` ve `renderer` derler; Electron'u geliştirme modunda başlatır |
 | `npm run build` | `dist/` altına derleme üretir (`npm run build:release` ile üretim derlemesi) |
 | `npm start` | Derler ve Electron uygulamasını başlatır |
+| `npm run package` | Bu sistemin kurulum dosyasını `out/installers/` altında üretir |
+| `npm run test:setup` | İlk kurulumu boş profilde gerçekten yapar; ~2 GB indirir (`-- --no-model` Ollama'yı atlar) |
 | `npm run package:rpm` | Kurulabilir Fedora RPM paketini `out/` altında üretir |
 | `npm run typecheck` | TypeScript `strict` tip kontrolü |
 | `npm run lint` | ESLint kontrolü |
@@ -210,12 +234,12 @@ Araştırma özellikleri bu bilgisayarda yalnızca yerel arayüz (`127.0.0.1`) �
 - `src/main/`: Pencere, sekme yöneticisi, gezinme politikası, okuma modu ve IPC uçları
 - `src/main/context-engine/`: Arama sağlayıcıları, kaynak kalitesi, kümeleme, önbellek, kota ve benzerlik
 - `src/main/context-integration/`: IPC entegrasyonu, SQLite geçmişi, araştırma defteri ve sayfa cevapları
-- `src/main/services/`: Yerel servis bulucu, gözetmen (`supervisor`) ve Fedora kurulum sihirbazı
+- `src/main/services/`: Yerel servis bulucu, gözetmen (`supervisor`) ve kurulum sihirbazı
 - `src/preload/`: Renderer'a sunulan dar kapsamlı, tipli `window.contextBrowser` API'si
 - `src/renderer/`: Sekme şeridi, birleşik adres/arama çubuğu, bağlam grafiği ve kurulum ekranı
 - `src/shared/`: Ortak IPC sözleşmeleri ve girdi doğrulayıcıları
 - `engine/`: Sayfaları okuyan Python cevap motoru ve deneyleri ([engine/README.md](engine/README.md))
-- `packaging/`: RPM tanımı (`.spec`), masaüstü kısayolu, simge ve SearXNG yapılandırması
+- `packaging/`: `electron-builder` ayarı, RPM tanımı (`.spec`), masaüstü kısayolu, simge ve SearXNG yapılandırması
 - `tests/`: Birim, güvenlik, arama kalitesi ve kurulum testleri
 - `docs/`, `phases/`: Kullanım rehberi, mimari, güvenlik ve aşama dokümanları
 

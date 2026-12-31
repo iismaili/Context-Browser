@@ -88,7 +88,8 @@ describe('saved tabs', () => {
       expect(store.load()).toEqual([]);
       store.flush();
       expect(store.load()).toHaveLength(1);
-      expect(statSync(file).mode & 0o077).toBe(0);
+      // Windows has no such bits; there the user's profile folder is private.
+      if (process.platform !== 'win32') expect(statSync(file).mode & 0o077).toBe(0);
       expect(readFileSync(file, 'utf8')).not.toContain('cookie');
     } finally {
       rmSync(dir, { recursive: true });

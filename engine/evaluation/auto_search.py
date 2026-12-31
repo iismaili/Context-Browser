@@ -1,7 +1,9 @@
 """Bounded public web discovery. No topic-specific sources or vocabulary."""
+import io
 import ipaddress
 import json
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -148,13 +150,28 @@ def structured(html):
     return rows[:120]
 
 
+def pdf_text(data):
+    """Text of the first ten pages; pdftotext is rarely installed on Windows and macOS."""
+    if shutil.which('pdftotext'):
+        p = subprocess.run(['pdftotext','-f','1','-l','10','-layout','-','-'],
+                           input=data,capture_output=True,timeout=12,check=True)
+        return p.stdout.decode()
+    try:
+        from pypdf import PdfReader
+        from pypdf.errors import PyPdfError
+    except ImportError:
+        raise ValueError('pdf') from None
+    try:
+        return '\n'.join(page.extract_text() for page in PdfReader(io.BytesIO(data)).pages[:10])
+    except PyPdfError:
+        raise ValueError('pdf') from None
+
+
 def read_page(link,*,include_title=False,allow=None):
     url,data = fetch(link,allow=allow) if allow else fetch(link)
     if data.startswith(b'%PDF'):
-        p = subprocess.run(['pdftotext','-f','1','-l','10','-layout','-','-'],
-                           input=data,capture_output=True,timeout=12,check=True)
         return url,[dict(tag='p',title='',text=line.strip()) for line in
-                    p.stdout.decode().splitlines() if line.strip()]
+                    pdf_text(data).splitlines() if line.strip()]
     html = data.decode('utf-8',errors='replace')
     if not re.search(r'<(html|body|article|main)\b',html,re.I):
         raise ValueError('format')

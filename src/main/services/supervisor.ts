@@ -47,6 +47,16 @@ const EXIT_WINDOW_MS = 120_000;
 const MAX_SILENT_CHECKS = 6;
 const MAX_ERROR_TEXT = 300;
 
+/** Windows ends only the program itself, so its helpers are ended by name of their parent. */
+function kill(child: ChildProcess, signal: 'SIGTERM' | 'SIGKILL'): void {
+  if (process.platform !== 'win32' || !child.pid) child.kill(signal);
+  else
+    spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }).on(
+      'error',
+      () => child.kill(),
+    );
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -166,6 +176,7 @@ export class ServiceSupervisor {
       ...(definition.cwd ? { cwd: definition.cwd } : {}),
       env: definition.env,
       stdio: ['ignore', 'ignore', 'pipe'],
+      windowsHide: true,
     });
     service.child = child;
     let errors = '';
@@ -188,7 +199,7 @@ export class ServiceSupervisor {
       if (ended || this.stopping) return;
       if ((await definition.probe()) === 'up' && !ended) return this.set(service, 'running');
     }
-    if (!ended) child.kill('SIGKILL'); // Counted as a crash, so it is tried again.
+    if (!ended) kill(child, 'SIGKILL'); // Counted as a crash, so it is tried again.
   }
 
   private onExit(service: Service, reason: string): void {
@@ -215,7 +226,7 @@ export class ServiceSupervisor {
         // A live process can also stop listening entirely.
         service.silent = found !== 'up' ? service.silent + 1 : 0;
         if (service.child) {
-          if (service.silent >= MAX_SILENT_CHECKS) service.child.kill('SIGKILL');
+          if (service.silent >= MAX_SILENT_CHECKS) kill(service.child, 'SIGKILL');
         } else if (state === 'external') {
           if (found === 'down') void this.ensure(service);
         } else if (found === 'up') this.set(service, 'external'); // Installed or started meanwhile.
@@ -234,12 +245,12 @@ export class ServiceSupervisor {
     child.on('error', () => {});
     if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
     await new Promise<void>((resolve) => {
-      const force = setTimeout(() => child.kill('SIGKILL'), this.options.stopTimeoutMs);
+      const force = setTimeout(() => kill(child, 'SIGKILL'), this.options.stopTimeoutMs);
       child.once('exit', () => {
         clearTimeout(force);
         resolve();
       });
-      child.kill('SIGTERM');
+      kill(child, 'SIGTERM');
     });
   }
 }

@@ -1,3 +1,4 @@
+import { environmentPython } from '../src/main/services/installer';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -176,6 +177,7 @@ describe('search without internet', () => {
 });
 
 describe('finding the services', () => {
+  const exe = process.platform === 'win32' ? '.exe' : '';
   const setup = () => {
     const home = mkdtempSync(path.join(os.tmpdir(), 'services-'));
     cleanups.push(() => rmSync(home, { recursive: true }));
@@ -198,11 +200,11 @@ describe('finding the services', () => {
 
   it('finds each program and keeps secrets out of its environment', () => {
     const { put, places } = setup();
-    const ollama = put('bin/ollama');
+    const ollama = put(`bin/ollama${exe}`);
     const granian = put('.local/share/context-ai-searxng/.venv/bin/granian');
     put('.config/context-ai-searxng/settings.yml');
     put('context-ai/evaluation/answer_pages.py');
-    const python = put('context-ai/.venv/bin/python');
+    const python = put(environmentPython('context-ai'));
     const found = localServices(places, 11529);
     expect(found.map(({ id, command }) => [id, command])).toEqual([
       ['search', granian],
@@ -217,7 +219,7 @@ describe('finding the services', () => {
   it('keeps preview answers managed with an isolated port and cache', () => {
     const { put, places } = setup();
     put('context-ai/evaluation/answer_pages.py');
-    put('bin/python3');
+    put(`bin/python3${exe}`);
     const preview = localServices(
       { ...places, env: { ...places.env, CONTEXT_BROWSER_PREVIEW: '1' } },
       11529,
@@ -236,19 +238,34 @@ describe('finding the services', () => {
     const own = put(
       path.relative(places.home, places.appPath) + '/engine/evaluation/answer_pages.py',
     );
-    put('bin/python3');
+    put(`bin/python3${exe}`);
     const answers = localServices(places, 1).find(({ id }) => id === 'answers');
     expect(answers?.cwd).toBe(path.resolve(own, '../..'));
+  });
+
+  it('leaves out a Python without the packages and uses the prepared one', () => {
+    const { put, places } = setup();
+    put('resources/engine/evaluation/answer_pages.py');
+    put(`bin/python3${exe}`);
+    const command = () =>
+      localServices({ ...places, hasPackages: () => false }, 1).find(({ id }) => id === 'answers')
+        ?.command;
+    expect(command()).toBeNull();
+    const folder = path.join('data/components-v1/engine');
+    const prepared = put(
+      path.relative(places.home, environmentPython(path.join(places.home, folder))),
+    );
+    expect(command()).toBe(prepared);
   });
 
   it('prefers the engine inside the installed app and gives it a writable folder', () => {
     const { put, places } = setup();
     put('context-ai/evaluation/answer_pages.py');
     put('resources/engine/evaluation/answer_pages.py');
-    put('bin/python3');
+    put(`bin/python3${exe}`);
     const answers = localServices(places, 1).find(({ id }) => id === 'answers');
     expect(answers?.cwd).toBe(path.join(places.home, 'resources/engine'));
-    expect(answers?.command).toBe(path.join(places.home, 'bin/python3'));
+    expect(answers?.command).toBe(path.join(places.home, `bin/python3${exe}`));
     expect(answers?.env['CONTEXT_AI_CACHE']).toBe(path.join(places.userData, 'answers'));
   });
 
