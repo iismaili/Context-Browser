@@ -5,6 +5,7 @@ import {
   createPageAnswers,
 } from '../src/main/context-integration/page-answers';
 import {
+  supportingSites,
   answerIdentity,
   answerPages,
   answerQuery,
@@ -365,6 +366,80 @@ describe('answers in the graph', () => {
     expect(offline.getState().readAll?.running).toBe(false);
   });
 
+  it('publishes first evidence while reading and promotes a matching second site', async () => {
+    const replies: ((value: Outcome<PageAnswers>) => void)[] = [];
+    const controller = await open(() => new Promise((resolve) => replies.push(resolve)));
+    controller.selectNode(map.id, 'node_1');
+    replies[0]!({ ok: true, data: page('Tek', 'Güneş Müzesi') });
+    await vi.waitFor(() => expect(controller.getState().answers?.read).toBe(1));
+    const partial = controller.getState().answers!;
+    expect(partial.status).toBe('reading');
+    expect(partial.answers).toHaveLength(2);
+    replies[1]!({ ok: true, data: page('GÜNEŞ MÜZESİ') });
+    await vi.waitFor(() => expect(controller.getState().answers?.status).toBe('done'));
+    const final = controller.getState().answers!.answers;
+    expect(final[0]?.label).toBe('Güneş Müzesi');
+    expect(supportingSites(map, final[0]!)).toHaveLength(2);
+    expect(buildAnswerNetwork(map, map.nodes[0]!, final).vertices[2]?.detail).toBe(
+      '2 sitede eşleşti',
+    );
+    expect(partial.answers[1]?.sourceIds).toHaveLength(1);
+  });
+
+  it('does not treat excerpts, close spellings, repeated hosts or syndicated quotes as confirmation', () => {
+    const first = mergeAnswers([], 'src_1', page('Kaya'));
+    const count = (next: PageAnswers, data = map) =>
+      supportingSites(data, mergeAnswers(first, 'src_2', next)[0]!).length;
+    expect(count({ ...page('Kaya'), source: 'snippet' })).toBe(1);
+    expect(
+      count(page('Kaya'), {
+        ...map,
+        results: [source('src_1'), { ...source('src_2'), url: 'https://blog.src1.example/y' }],
+      }),
+    ).toBe(1);
+    const copy = page('Kaya');
+    copy.answers[0]!.quote =
+      'Kaya hakkında başka bir internet sitesinden alınan uzun bir kopya metin.';
+    const both = mergeAnswers(mergeAnswers([], 'src_1', copy), 'src_2', copy);
+    expect(supportingSites(map, both[0]!)).toHaveLength(1);
+    const near = mergeAnswers(mergeAnswers([], 'src_1', page('Kayada')), 'src_2', page('Kayata'));
+    expect(near).toHaveLength(1);
+    expect(supportingSites(map, near[0]!)).toHaveLength(1);
+  });
+
+  it('checks stored candidates and adds a different site without accepting arbitrary URLs', async () => {
+    for (const verifyIndex of [-1, 24, 0.1, '1'])
+      expect(validatePageAnswersRequest({ ...request, verifyIndex }).ok).toBe(false);
+    expect(
+      validatePageAnswersRequest({ ...request, verifyIndex: 0, url: 'https://other.example' }).ok,
+    ).toBe(false);
+    const proof = {
+      label: 'Kent Müzesi',
+      url: 'https://museum.example/',
+      quote: 'Kent Müzesi ziyaretçi rehberi',
+    };
+    expect(
+      parsePageAnswers({ ...page(), proof: { ...proof, url: 'file:///etc/passwd' } }),
+    ).toBeNull();
+    const read = vi.fn((r: typeof request & { verifyIndex?: number }) =>
+      Promise.resolve<Outcome<PageAnswers>>({
+        ok: true,
+        data:
+          r.verifyIndex !== undefined
+            ? { ...page(), proof }
+            : r.sourceId === 'src_1'
+              ? { ...page('Kent Müzesi'), canVerify: true }
+              : page(),
+      }),
+    );
+    const controller = await open(read);
+    controller.selectNode(map.id, 'node_1');
+    await vi.waitFor(() => expect(controller.getState().answers?.status).toBe('done'));
+    expect(read).toHaveBeenLastCalledWith({ ...request, verifyIndex: 0 });
+    expect(controller.getState().answers?.checking?.done).toBe(1);
+    expect(supportingSites(map, controller.getState().answers!.answers[0]!)).toHaveLength(2);
+  });
+
   it('pauses when the user leaves and continues with the next page', async () => {
     const replies: ((value: Outcome<PageAnswers>) => void)[] = [];
     const read = vi.fn(() => new Promise<Outcome<PageAnswers>>((resolve) => replies.push(resolve)));
@@ -380,4 +455,21 @@ describe('answers in the graph', () => {
     await vi.waitFor(() => expect(controller.getState().answers?.status).toBe('done'));
     expect(controller.getState().answers?.answers).toHaveLength(2);
   });
+});
+
+it('reads distinct sites before repeats without reviving blocked sources', () => {
+  const results = ['www.a', 'a', 'b', 'c', 'd', 'e', 'f', 'g'].map((name, i) => ({
+    ...source('s' + i),
+    url: 'https://' + name + '.example/' + i,
+  }));
+  const node = { ...map.nodes[0]!, resultIds: results.map((s) => s.id) };
+  expect(answerPages({ ...map, results }, node, ['c.example'])).toEqual([
+    's0',
+    's2',
+    's4',
+    's5',
+    's6',
+    's7',
+  ]);
+  expect(answerPages({ ...map, results: results.slice(0, 3) }, node)).toEqual(['s0', 's2', 's1']);
 });

@@ -1,9 +1,13 @@
 import { accessSync, constants, existsSync } from 'node:fs';
 import path from 'node:path';
+import { components } from './installer';
 import type { ProbeResult, ServiceDefinition } from './supervisor';
 
 export const SEARCH_ORIGIN = 'http://127.0.0.1:8888';
 export const ANSWERS_ORIGIN = 'http://127.0.0.1:8767';
+export const answersOrigin = (env: NodeJS.ProcessEnv) =>
+  env['CONTEXT_BROWSER_PREVIEW'] === '1' ? 'http://127.0.0.1:18767' : ANSWERS_ORIGIN;
+
 /** Port of the user's own Ollama, used when it already runs. */
 const OLLAMA_DEFAULT_PORT = 11434;
 const OLLAMA_OWN_PORT = 11529;
@@ -104,14 +108,29 @@ export function localServices(places: Places, ollamaPort: number): ServiceDefini
   const services: ServiceDefinition[] = [];
 
   if (isOurs(env['CONTEXT_BROWSER_SEARXNG_ORIGIN'], SEARCH_ORIGIN)) {
-    const folder =
+    const existing =
       env['CONTEXT_BROWSER_SEARXNG_DIR'] ?? path.join(home, '.local/share/context-ai-searxng');
-    const server = path.join(folder, '.venv/bin/granian');
-    const settings = path.join(home, '.config/context-ai-searxng/settings.yml');
+    const managed = path.join(components(userData), 'search');
+    const useManaged =
+      !env['CONTEXT_BROWSER_SEARXNG_DIR'] && existsSync(path.join(managed, 'settings.yml'));
+    const folder = useManaged ? managed : existing;
+    const server = path.join(folder, useManaged ? '.venv/bin/python' : '.venv/bin/granian');
+    const settings = useManaged
+      ? path.join(folder, 'settings.yml')
+      : path.join(home, '.config/context-ai-searxng/settings.yml');
     services.push({
       id: 'search',
       command: isProgram(server) && existsSync(settings) ? server : null,
-      args: ['--interface', 'wsgi', '--host', '127.0.0.1', '--port', '8888', 'searx.webapp:app'],
+      args: [
+        ...(useManaged ? ['-m', 'granian'] : []),
+        '--interface',
+        'wsgi',
+        '--host',
+        '127.0.0.1',
+        '--port',
+        '8888',
+        'searx.webapp:app',
+      ],
       cwd: folder,
       env: { ...base, SEARXNG_SETTINGS_PATH: settings },
       install: 'SearXNG bulunamadı. Kurulum adımları README dosyasında.',
@@ -119,10 +138,12 @@ export function localServices(places: Places, ollamaPort: number): ServiceDefini
     });
   }
 
-  if (isOurs(env['CONTEXT_BROWSER_ANSWERS_ORIGIN'], ANSWERS_ORIGIN)) {
+  const origin = answersOrigin(env);
+  if (isOurs(env['CONTEXT_BROWSER_ANSWERS_ORIGIN'], origin)) {
+    const installed = path.join(components(userData), 'model/bin/ollama');
     services.push({
       id: 'model',
-      command: findProgram('ollama', places),
+      command: isProgram(installed) ? installed : findProgram('ollama', places),
       args: ['serve'],
       env: { ...base, OLLAMA_HOST: `127.0.0.1:${ollamaPort}`, OLLAMA_NO_CLOUD: '1' },
       install: 'Ollama bulunamadı. ollama.com adresinden kurup yeniden dene.',
@@ -146,10 +167,13 @@ export function localServices(places: Places, ollamaPort: number): ServiceDefini
         ...base,
         CONTEXT_AI_PORT: String(ollamaPort),
         // The installed engine lies in a folder the user cannot write to.
-        ...(folder === bundled ? { CONTEXT_AI_CACHE: path.join(userData, 'answers') } : {}),
+        CONTEXT_AI_ANSWER_PORT: new URL(origin).port,
+        ...(folder === bundled || origin !== ANSWERS_ORIGIN
+          ? { CONTEXT_AI_CACHE: path.join(userData, 'answers') }
+          : {}),
       },
       install: 'Cevap motoru bulunamadı. Kurulum adımları README dosyasında.',
-      probe: () => probe(`${ANSWERS_ORIGIN}/health`, field('model', 'boolean')),
+      probe: () => probe(`${origin}/health`, field('model', 'boolean')),
     });
   }
   return services;

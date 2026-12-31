@@ -237,11 +237,6 @@ export function buildTfIdfVectors(
   documents: readonly string[],
   excludedTerms?: ReadonlySet<string>,
 ): SparseVector[] {
-  const docCount = documents.length;
-  if (docCount === 0) {
-    return [];
-  }
-
   const tokenizedDocs = documents.map((doc) => {
     const unigrams = tokenizeTerms(doc, excludedTerms);
     const combined = [...unigrams];
@@ -254,7 +249,11 @@ export function buildTfIdfVectors(
     }
     return combined;
   });
+  return weightTfIdfFeatures(tokenizedDocs);
+}
 
+function weightTfIdfFeatures(tokenizedDocs: readonly string[][]): SparseVector[] {
+  const docCount = tokenizedDocs.length;
   const docFreq = new Map<string, number>();
   for (const tokens of tokenizedDocs) {
     const uniqueInDoc = new Set(tokens);
@@ -293,6 +292,56 @@ export function buildTfIdfVectors(
   });
 }
 
+// Keep CTA boilerplate out of TF-IDF context evidence; these are not topic labels.
+const CONTEXT_BOILERPLATE = new Set([
+  'click',
+  'subscribe',
+  'tıklayın',
+  'okuyun',
+  'paylaşın',
+  'abone',
+]);
+
+function contextComparisonKey(term: string): string {
+  return term.replace(/ı/g, 'i').replace(/â/g, 'a').replace(/î/g, 'i').replace(/û/g, 'u');
+}
+
+function contextFieldFeatures(text: string, excluded: ReadonlySet<string>): string[] {
+  const tokens = text.normalize('NFKC').toLocaleLowerCase('tr-TR').split(TOKEN_SPLIT_REGEX);
+  const features: string[] = [];
+  let previous: string | undefined;
+  for (const term of tokens) {
+    if (
+      term.length < 2 ||
+      /^\d+$/.test(term) ||
+      STOP_WORDS.has(term) ||
+      CONTEXT_BOILERPLATE.has(term) ||
+      excluded.has(contextComparisonKey(term))
+    ) {
+      // Do not manufacture a phrase across a discarded query/stop/boilerplate word.
+      previous = undefined;
+      continue;
+    }
+    features.push(term);
+    if (previous !== undefined) {
+      features.push(`${previous}_${term}`);
+    }
+    previous = term;
+  }
+  return features;
+}
+
+/** R15 field-aware vectors: repeated title weight, but no artificial title/snippet boundaries. */
+export function buildContextVectors(query: string, sources: readonly Source[]): SparseVector[] {
+  const excluded = new Set(tokenizeTerms(query.normalize('NFKC')).map(contextComparisonKey));
+  const documents = sources.map((source) => {
+    const title = contextFieldFeatures(source.title, excluded);
+    const snippet = contextFieldFeatures(source.snippet, excluded);
+    return [...title, ...title, ...snippet];
+  });
+  return weightTfIdfFeatures(documents);
+}
+
 export function cosineSimilarity(
   vecA: ReadonlyMap<string, number>,
   vecB: ReadonlyMap<string, number>,
@@ -322,6 +371,15 @@ export function computeConcentricPosition(index: number, total: number, radius =
   };
 }
 
+function titleCaseTerm(term: string): string {
+  return term
+    .split('_')
+    .map((part) =>
+      part.length > 0 ? `${part.slice(0, 1).toLocaleUpperCase('tr-TR')}${part.slice(1)}` : part,
+    )
+    .join(' ');
+}
+
 export interface ClusterResultOutput {
   nodes: MapNode[];
   mode: ClusteringMode;
@@ -346,7 +404,7 @@ export interface ContextClusterer {
 /**
  * Deterministic offline context clusterer (< 1s budget; typically < 5ms).
  * Groups pages by what they offer (see topics.ts); pages without a known topic are split by
- * TF-IDF similarity. Produces at most 8 nodes and covers every Source ID exactly once.
+ * TF-IDF similarity. Produces at most 8 nodes and gives each source one primary topic and at most one evidence-backed bridge.
  */
 export class TfIdfContextClusterer implements ContextClusterer {
   public readonly mode: ClusteringMode = 'tfidf';
@@ -371,18 +429,35 @@ export class TfIdfContextClusterer implements ContextClusterer {
     }
 
     const { groups, rest } = groupByTopic(query, results, MAX_CONTEXT_NODES);
+    const vectors = buildContextVectors(query, results);
+    const evidence = buildPairwiseEvidence(vectors);
+
     const drafts: TopicGroup[] = [
       ...groups,
-      ...this.groupRest(query, results, rest, groups.length),
+      ...this.groupRest(results, rest, groups.length, vectors, evidence),
     ];
+    const secondary =
+      results.length >= MIN_NORMAL_CONTEXT_NODES
+        ? findSecondaryMemberships(
+            drafts.map((d) => (d.label === REST_LABEL ? [] : [...d.members])),
+            evidence,
+          )
+        : [];
     const usedLabels = new Set<string>();
 
     const nodes: MapNode[] = drafts.map((draft, index) => {
-      let label = cleanPlainText(draft.label, MAX_NODE_LABEL_LENGTH) || `Grup ${index + 1}`;
-      if (usedLabels.has(label.toLocaleLowerCase('tr-TR'))) label = `${label} (${index + 1})`;
+      const baseLabel = cleanPlainText(draft.label, MAX_NODE_LABEL_LENGTH) || `Grup ${index + 1}`;
+      let label = baseLabel;
+      let suffixIndex = index + 1;
+      while (usedLabels.has(label.toLocaleLowerCase('tr-TR'))) {
+        const suffix = ` (${suffixIndex++})`;
+        label = cleanPlainText(baseLabel, MAX_NODE_LABEL_LENGTH - suffix.length) + suffix;
+      }
       usedLabels.add(label.toLocaleLowerCase('tr-TR'));
 
-      const members = draft.members.flatMap((member) => results[member] ?? []);
+      const members = [...draft.members, ...(secondary[index] ?? [])].flatMap(
+        (member) => results[member] ?? [],
+      );
       const sampleTitles = members
         .slice(0, 2)
         .map((source) => source.title)
@@ -410,47 +485,58 @@ export class TfIdfContextClusterer implements ContextClusterer {
 
   /** Pages without a known topic: one group when few, otherwise split by wording. */
   private groupRest(
-    query: string,
     results: readonly Source[],
     rest: readonly number[],
     topicCount: number,
+    vectors: readonly SparseVector[],
+    evidence: readonly PairEvidence[][],
   ): TopicGroup[] {
-    if (rest.length === 0) return [];
-    // With enough named topics a plain "other" group is clearer than groups named after one page.
+    if (!rest.length) return [];
     if (topicCount >= MIN_NAMED_TOPICS) return [{ label: REST_LABEL, members: rest }];
-    const wanted = Math.min(
+    const targetClusterCount = Math.min(
       rest.length,
-      Math.min(MIN_NORMAL_CONTEXT_NODES, results.length) - topicCount,
+      (topicCount ? MIN_NORMAL_CONTEXT_NODES : Math.min(MAX_CONTEXT_NODES, 6)) - topicCount,
     );
+    const subset = rest.map((i) =>
+      rest.map((j) => evidence[i]?.[j] ?? { similarity: 0, independentTerms: false }),
+    );
+    const medoidIndices = selectFurthestMedoids(subset, targetClusterCount);
+    const groups = new Map<number, number[]>();
+    for (const medoid of medoidIndices) {
+      groups.set(medoid, [medoid]);
+    }
 
-    const vectors = buildTfIdfVectors(
-      rest.map((index) => {
-        const source = results[index];
-        return source ? `${source.title} ${source.title} ${source.snippet}` : '';
-      }),
-      new Set(tokenizeTerms(query)),
-    );
-    const medoids = selectFurthestMedoids(vectors, wanted);
-    const members = new Map<number, number[]>(medoids.map((medoid) => [medoid, []]));
-    vectors.forEach((vector, position) => {
-      // A medoid always keeps its own page, even when two pages are identical.
-      let best = medoids.includes(position) ? position : -1;
-      let bestScore = 0;
-      if (best === -1) {
-        for (const medoid of medoids) {
-          const score = cosineSimilarity(vector, vectors[medoid] ?? new Map<string, number>());
-          if (score > bestScore) {
-            bestScore = score;
-            best = medoid;
-          }
+    for (let docIdx = 0; docIdx < rest.length; docIdx += 1) {
+      if (medoidIndices.includes(docIdx)) {
+        continue;
+      }
+
+      let bestMedoid = medoidIndices[0] ?? 0;
+      let bestScore = -1;
+
+      for (const medoid of medoidIndices) {
+        const score = subset[docIdx]?.[medoid]?.similarity ?? 0;
+        if (
+          score > bestScore ||
+          (score === bestScore &&
+            (groups.get(medoid)?.length ?? 0) < (groups.get(bestMedoid)?.length ?? 0))
+        ) {
+          bestScore = score;
+          bestMedoid = medoid;
         }
       }
-      members.get(best === -1 ? (medoids[0] ?? 0) : best)?.push(rest[position] ?? 0);
+      groups.get(bestMedoid)?.push(docIdx);
+    }
+
+    return [...groups.values()].map((positions) => {
+      const members = positions.flatMap((i) => rest[i] ?? []);
+      const terms = extractDistinctiveClusterTerms(members, vectors, 2);
+      const label =
+        terms.map(titleCaseTerm).join(' & ') ||
+        shortTitle(results[members[0] ?? 0]?.title ?? '') ||
+        REST_LABEL;
+      return { label, members };
     });
-    return [...members].map(([medoid, indices]) => ({
-      label: shortTitle(results[rest[medoid] ?? 0]?.title ?? '') || REST_LABEL,
-      members: indices,
-    }));
   }
 
   public testConnection(): Promise<{ status: ConnectionStatus; latencyMs: number }> {
@@ -458,8 +544,101 @@ export class TfIdfContextClusterer implements ContextClusterer {
   }
 }
 
-function selectFurthestMedoids(vectors: readonly SparseVector[], k: number): number[] {
-  const n = vectors.length;
+// Build evidence-based bridges using only original group members, never a propagated bridge.
+const MIN_BRIDGE_SIMILARITY = 0.35;
+const MIN_PRIMARY_SIMILARITY = 0.3;
+const MIN_RELATIVE_BRIDGE_SIMILARITY = 0.7;
+
+function hasSharedTerms(a: SparseVector, b: SparseVector): boolean {
+  const [smaller, larger] = a.size <= b.size ? [a, b] : [b, a];
+  let shared = 0;
+  for (const term of smaller.keys()) {
+    // Bigrams cannot count as a second independent piece of lexical evidence.
+    if (!term.includes('_') && larger.has(term) && ++shared >= 2) {
+      return true;
+    }
+  }
+  return false;
+}
+
+interface PairEvidence {
+  similarity: number;
+  independentTerms: boolean;
+}
+
+/** At most n(n-1)/2 unique cosine calculations for one graph (n <= 20). */
+function buildPairwiseEvidence(vectors: readonly SparseVector[]): PairEvidence[][] {
+  const evidence = vectors.map((): PairEvidence[] => []);
+  vectors.forEach((vector, left) => {
+    for (let right = left + 1; right < vectors.length; right += 1) {
+      const other = vectors[right];
+      if (!other) {
+        continue;
+      }
+      const pair = {
+        similarity: cosineSimilarity(vector, other),
+        independentTerms: hasSharedTerms(vector, other),
+      };
+      const leftRow = evidence[left];
+      const rightRow = evidence[right];
+      if (leftRow && rightRow) {
+        leftRow[right] = pair;
+        rightRow[left] = pair;
+      }
+    }
+  });
+  return evidence;
+}
+
+function findSecondaryMemberships(
+  primaryGroups: readonly number[][],
+  evidence: readonly PairEvidence[][],
+): number[][] {
+  const secondary = primaryGroups.map((): number[] => []);
+  const affinity = (sourceIndex: number, members: readonly number[]): number => {
+    let best = 0;
+    for (const member of members) {
+      const pair = evidence[sourceIndex]?.[member];
+      if (member !== sourceIndex && pair?.independentTerms) {
+        best = Math.max(best, pair.similarity);
+      }
+    }
+    return best;
+  };
+
+  primaryGroups.forEach((primary, primaryIndex) => {
+    for (const sourceIndex of primary) {
+      // A singleton is its own representative; require particularly strong secondary evidence.
+      const primaryScore = primary.length === 1 ? 1 : affinity(sourceIndex, primary);
+      if (primaryScore < MIN_PRIMARY_SIMILARITY) {
+        continue;
+      }
+      let bestGroup = -1;
+      let bestScore = 0;
+      primaryGroups.forEach((candidate, candidateIndex) => {
+        if (candidateIndex === primaryIndex) {
+          return;
+        }
+        const score = affinity(sourceIndex, candidate);
+        if (
+          score >= MIN_BRIDGE_SIMILARITY &&
+          score >= primaryScore * MIN_RELATIVE_BRIDGE_SIMILARITY &&
+          score > bestScore
+        ) {
+          bestScore = score;
+          bestGroup = candidateIndex;
+        }
+      });
+      if (bestGroup !== -1) {
+        secondary[bestGroup]?.push(sourceIndex);
+      }
+    }
+  });
+  return secondary;
+}
+
+function selectFurthestMedoids(evidence: readonly PairEvidence[][], k: number): number[] {
+  const n = evidence.length;
   if (n === 0 || k <= 0) {
     return [];
   }
@@ -475,11 +654,9 @@ function selectFurthestMedoids(vectors: readonly SparseVector[], k: number): num
       if (selectedSet.has(i)) {
         continue;
       }
-      const vecI = vectors[i] ?? new Map<string, number>();
       let maxSimToSelected = 0;
       for (const sel of selected) {
-        const vecSel = vectors[sel] ?? new Map<string, number>();
-        const sim = cosineSimilarity(vecI, vecSel);
+        const sim = evidence[i]?.[sel]?.similarity ?? 0;
         if (sim > maxSimToSelected) {
           maxSimToSelected = sim;
         }
@@ -498,6 +675,49 @@ function selectFurthestMedoids(vectors: readonly SparseVector[], k: number): num
   }
 
   return selected;
+}
+
+function extractDistinctiveClusterTerms(
+  memberIndices: readonly number[],
+  vectors: readonly SparseVector[],
+  maxTerms: number,
+): string[] {
+  const aggregate = new Map<string, number>();
+  const support = new Map<string, number>();
+  for (const idx of memberIndices) {
+    const vec = vectors[idx];
+    if (!vec) {
+      continue;
+    }
+    for (const [term, weight] of vec.entries()) {
+      aggregate.set(term, (aggregate.get(term) ?? 0) + weight);
+      support.set(term, (support.get(term) ?? 0) + 1);
+    }
+  }
+
+  const ranked = [...aggregate.entries()]
+    .map(([term, weight]): [string, number] => [
+      term,
+      weight * (0.5 + 0.5 * ((support.get(term) ?? 0) / memberIndices.length)),
+    ])
+    .sort((a, b) => b[1] - a[1]);
+  const chosen: string[] = [];
+
+  for (const [term] of ranked) {
+    if (chosen.length >= maxTerms) {
+      break;
+    }
+    const parts = term.split('_');
+    const overlapsExisting = chosen.some((existing) => {
+      const existingParts = existing.split('_');
+      return parts.some((p) => existingParts.includes(p));
+    });
+    if (!overlapsExisting) {
+      chosen.push(term);
+    }
+  }
+
+  return chosen;
 }
 
 interface PrivacyBoundedPromptPayload {

@@ -21,7 +21,7 @@ const stage = path.join(out, 'stage');
 const target = path.join(stage, 'opt/context-browser');
 /** The answer service and every module it imports; experiments and data stay out. */
 const ENGINE_FILES = [
-  ...'adaptive answer_pages auto_search autonomous bartin_evidence bartin_review comparison context_links discover entity_review graph_view html_structure open_relations page_question passages relevance resolve_roles summary verify_graph'
+  ...'adaptive answer_pages auto_search autonomous bartin_evidence bartin_review candidate_check comparison context_links discover entity_review graph_view html_structure open_relations page_question passages relevance resolve_roles summary verify_graph'
     .split(' ')
     .map((name) => `evaluation/${name}.py`),
   'skills/web_search.py',
@@ -48,6 +48,12 @@ await writeFile(
   JSON.stringify({ name, productName, version, main, desktopName: 'context-browser.desktop' }),
 );
 
+await copyFile(path.join(root, 'README.md'), path.join(app, 'README.md'));
+await mkdir(path.join(app, 'packaging'), { recursive: true });
+await copyFile(
+  path.join(root, 'packaging/searxng-settings.yml'),
+  path.join(app, 'packaging/searxng-settings.yml'),
+);
 const bundled = path.join(target, 'resources/engine');
 for (const file of ENGINE_FILES) {
   await mkdir(path.dirname(path.join(bundled, file)), { recursive: true });

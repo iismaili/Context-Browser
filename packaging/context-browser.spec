@@ -10,14 +10,14 @@
 
 Name:           context-browser
 Version:        %{app_version}
-Release:        1
+Release:        2
 Summary:        Aramayı konulara ayıran yerel araştırma tarayıcısı
 License:        LicenseRef-Proprietary
-Requires:       python3, python3-beautifulsoup4, python3-numpy, curl, poppler-utils, util-linux
+Requires:       python3, python3-beautifulsoup4, python3-numpy, curl, poppler-utils, util-linux, python3.12, python-pip-wheel, tar, zstd
 
 %description
 Arama sonuçlarını konulara ayırır, sayfaları bu bilgisayarda okur ve kaynaklı cevap çıkarır.
-Arama için SearXNG, cevaplar için Ollama ayrıca kurulu olmalıdır.
+İlk açılışta yerel arama ve model bileşenlerini kurmayı önerir.
 
 %install
 cp -a %{stage}/. %{buildroot}/

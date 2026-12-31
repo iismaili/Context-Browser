@@ -60,6 +60,10 @@ Yeni sekmede yer imlerin ve son aramaların görünür.
 
 **Tek konu:** Konuya tıkla. En fazla 6 sayfası sırayla okunur ve cevaplar dal olarak eklenir. "Nedir", "neden", "nasıl" gibi sorularda soruyu yanıtlayan cümleler de konunun üstünde listelenir.
 
+**Aday kontrolü** — Yerel SearXNG (127.0.0.1, port 8888) açıkken seçtiğin dalda ilk 20 cevaptan tek sitede bulunanlar ayrıca araştırılır. Aday adı ve arama kapsamı SearXNG üzerinden dış arama motorlarına gönderilebilir. Alıntıları yerel model karşılaştırır. Aynı anda en fazla üç aday araştırılır. Dalı terk edince yeni kontroller durur, başlamış istekler tamamlanabilir. Dalı yeniden açarak devam edebilirsin.
+
+İlerleme çubuğu önce sayfaları, sonra kontrol edilen adayları sayar. Birden fazla sitede geçen bir ada tıklarsan ek kaynağın adresini ve metnini görebilirsin. Eşleşme, adın ve kapsamın başka bir sitede de desteklendiğini gösterir. Güncel faaliyet, açık adres ve şube kimliği ayrıca kontrol edilmelidir.
+
 **Hepsi:** **Tüm konuları oku** bütün konuları sırayla okur. İlk okuma birkaç dakika sürebilir; **Okumayı durdur** ile kesilir.
 
 - **Öne çıkanlar**, en az iki farklı sayfada geçen cevaplardır. Tıklayınca geçtiği sayfalar listelenir.
@@ -196,7 +200,7 @@ Hesap veya eşitleme yoktur. Veriler bilgisayarında, Linux'ta `~/.config/Contex
 | Arama sonuç getirmiyor | İnternetini ve "Arama (SearXNG)" satırını denetle, **Yeniden başlat** düğmesine bas |
 | **Tüm konuları oku** veya **Özetle** görünmüyor | **Bağlam grafiği** düğmesine bas ve **Tüm bağlamlar** görünümüne dön |
 | Konuya tıklayınca cevap gelmiyor | "Yapay zekâ modeli (Ollama)" ve "Cevap motoru" satırlarını denetle |
-| Bir servis "Kurulu değil" diyor | [README'deki kurulum adımlarını](../README.md#yerel-servisler) uygula |
+| Bir servis "Kurulu değil" diyor | Tarayıcıyı yeniden açıp **İndir ve kur** düğmesine bas. [Kurulum rehberi](../README.md#kurulum) |
 | Servis açık ama model hazır değil | Modeli indir: `ollama pull qwen2.5:7b` (4,7 GB) |
 | Okuma çok yavaş | Hız bilgisayarına bağlıdır. Tüm konular yerine tek konu okut; okunan sayfalar 7 gün hatırlanır |
 | Sonuçlar konuyla ilgisiz | Soruyu daha açık yaz, alakasız siteyi sağ tıkla gizle |

@@ -86,16 +86,18 @@ export function registerContextIpc(
   async function search<T extends SearchRequestScope>(
     request: T,
     run: (req: T) => Promise<Outcome<ContextMap>>,
+    background = false,
   ): Promise<Outcome<ContextMap>> {
     if (!hasTab(request.tabId)) return failure('NOT_FOUND', 'Sekme bulunamadı.');
-    if (active.has(request.tabId) || active.size >= 4)
+    const key = background ? request.tabId + ':' + request.requestId : request.tabId;
+    if (active.has(key) || active.size >= (background ? 3 : 4))
       return failure('RATE_LIMIT', 'Eşzamanlı arama sınırı.');
-    active.set(request.tabId, request);
+    active.set(key, request);
     try {
       await services.ready('search', SEARCH_WAIT_MS);
       const result = await run(request);
       if (disposed || !hasTab(request.tabId)) return failure('CANCELLED', 'Arama kapatıldı.');
-      if (result.ok && runtime.history) {
+      if (!background && result.ok && runtime.history) {
         // If disk fails the successful search remains usable. history.list reports storage failure.
         try {
           runtime.history.save(result.data);
@@ -106,14 +108,14 @@ export function registerContextIpc(
       }
       return result;
     } finally {
-      active.delete(request.tabId);
+      active.delete(key);
     }
   }
   register(CONTEXT_CHANNELS.RUN, validateSearchRunRequest, (r) =>
     search(r, (q) => runtime.engine.run(q)),
   );
   register(CONTEXT_CHANNELS.DERIVE, validateSearchDeriveRequest, (r) =>
-    search(r, (q) => runtime.engine.derive(q)),
+    search(r, (q) => runtime.engine.derive(q), r.branch === true),
   );
   register(CONTEXT_CHANNELS.CANCEL, validateSearchCancelRequest, (r) => runtime.engine.cancel(r));
   register(CONTEXT_CHANNELS.ANSWERS, validatePageAnswersRequest, async (r) => {

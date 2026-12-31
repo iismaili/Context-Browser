@@ -10,6 +10,7 @@ import {
 } from '../src/renderer/src/context/map-model';
 import {
   buildNetwork,
+  buildAnswerNetwork,
   clampPosition,
   clampViewport,
   contextKey,
@@ -100,6 +101,27 @@ describe('R03 map relationships and filtering', () => {
     }
   });
 
+  it('keeps the query, selected topic and newly discovered sites connected on each page', async () => {
+    const map = await fixture().search();
+    const node = map.nodes[0]!;
+    for (const count of [0, 1, 7, 20]) {
+      const results = Array.from({ length: count }, (_, i) => ({
+        ...map.results[0]!,
+        id: 'branch_' + i,
+      }));
+      const graph = buildAnswerNetwork({ ...map, results }, node, null);
+      const topic = contextKey(node.id);
+      expect(graph.edges).toEqual([
+        { from: ROOT_KEY, to: topic, kind: 'query' },
+        ...results.map((s) => ({ from: topic, to: sourceKey(s.id), kind: 'source' })),
+      ]);
+      const leaves = graph.vertices.filter((v) => v.kind === 'source');
+      expect(leaves.map((v) => v.id)).toEqual(results.map((s) => s.id));
+      expect(new Set(leaves.map((v) => v.x + ',' + v.y)).size).toBe(count);
+      expect(graph.vertices[0]?.label).toBe(map.query);
+      expect(graph.vertices[1]?.label).toBe(node.label);
+    }
+  });
   it('renders a real source exactly once and retains all map membership edges', async () => {
     const { search } = fixture();
     const map = await search();

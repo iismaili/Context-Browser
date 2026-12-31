@@ -30,6 +30,7 @@ from urllib.request import urlopen
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 
 import autonomous
+import candidate_check
 import comparison
 import page_question
 import passages
@@ -96,13 +97,16 @@ def is_site(name,address):
 
 def read_answers(question,topic,title,url,snippet='',read=read_page):
     source,page=load(title,url,snippet,read)
+    # A search excerpt alone cannot substantiate membership in a specific branch.
+    if source=='snippet' and topic:
+        return dict(answers=[],source=source,points=[])
     # The topic narrows the kind of answer: places to eat rather than dishes.
     asked=f'{question} (konu: {topic})' if topic else question
     blocks=select(page,question,topic)
     with MODEL_LOCK:
         labels=[name.strip(' -–—•*"“”') for name in answers(asked,blocks)]
         batch=dict(url=page['url'],title=title,labels=[n for n in labels if n and not is_site(n,page['host'])],blocks=blocks)
-        judge_batches(asked,[batch])
+        judge_batches(question,[batch],size=6,topic=topic)
     entries=grounded([batch],question)[:MAX_ANSWERS]
     rows=passages.body(page['rows'])
     names=[e['label'] for e in entries]
@@ -160,7 +164,7 @@ def cached_answers(request,ttl=KEEP):
     args=[request[k] for k in LIMITS]
     cache=Cache(CACHE,ttl)
     try:
-        return cache.get('page-answers-v2',args,lambda:read_answers(*args,read=stored_page))
+        return cache.get('page-answers-v3',args,lambda:read_answers(*args,read=stored_page))
     finally:
         cache.db.close()
 
@@ -171,6 +175,7 @@ def forget_answers(request=None):
         if request is None:
             cache.forget()
         else:
+            cache.forget('page-answers-v3',[request[k] for k in LIMITS])
             cache.forget('page-answers-v2',[request[k] for k in LIMITS])
             cache.forget('page-text-v1',[request['url']])
     finally:
@@ -188,6 +193,34 @@ def parse(raw):
     if not data['question'].strip() or not data['url'].startswith(('http://','https://')):
         raise ValueError('question')
     return data
+
+
+def parse_check(raw):
+    data=json.loads(raw)
+    if not isinstance(data,dict) or set(data)!={'page','index','scope','blocked'}:
+        raise ValueError('fields')
+    parse(json.dumps(data['page']))
+    if type(data['index']) is not int or not 0<=data['index']<MAX_ANSWERS:
+        raise ValueError('index')
+    if not isinstance(data['scope'],str) or len(data['scope'])>300:
+        raise ValueError('scope')
+    if not isinstance(data['blocked'],list) or len(data['blocked'])>200 or not all(
+            isinstance(h,str) and len(h)<=253 for h in data['blocked']):
+        raise ValueError('blocked')
+    return data
+
+
+PARSERS['/verify']=parse_check
+
+
+def verify_candidate(page,index,scope,blocked):
+    record=cached_answers(page)
+    if record['source']!='page' or index>=len(record['answers']):
+        raise ValueError('candidate')
+    def infer(*args):
+        with MODEL_LOCK:
+            return autonomous.ask(*args)
+    return candidate_check.verify(page,record['answers'][index],scope,blocked,infer)
 
 
 def model_ready():
@@ -263,6 +296,9 @@ class Handler(BaseHTTPRequestHandler):
         if request is None:
             return self.reply(400,error='size')
         try:
+            if self.path=='/verify':
+                proof=verify_candidate(**request)
+                return self.reply(200,answers=[],points=[],source='page',proof=proof)
             if self.path=='/relevance':
                 with MODEL_LOCK:
                     off=relevance.off_topic(request['question'],request['results'])

@@ -76,3 +76,13 @@ Ayrıntı: [R07-GRAPH-FIRST.md](R07-GRAPH-FIRST.md).
 - [ ] Dış arama sağlayıcılarıyla canlı kabul testi.
 
 Ayrıntı: [R08-UNIFIED-TOOLBAR.md](R08-UNIFIED-TOOLBAR.md).
+
+## PR #13 seçici deneme
+- [x] Çift sorguyu koruyan sıralama, URL tekilleştirme, TF-IDF bağlantıları ve canlı Bartın denemesi [raporlandı](../../docs/PR13-TEST.md).
+- [x] Dalın beklediği türle uyuşmayan sayfa yanıtlarını ve kaynak çeşitliliğini ayrıca değerlendir.
+- [x] Dal okunurken siteler arası ad eşleşmelerini ve ilerlemeyi göster. İlk cevap ve tamamlanma sürelerini [kaydet](../../docs/PR13-TEST.md).
+- [x] Aday bazlı yerel ek arama, ikinci kaynak kanıtı, hareket tercihlerine duyarlı düğüm geçişi ve ilerleme göstergesi [denendi](../../docs/PR13-TEST.md).
+- [x] Kaynak ayıklama, okuma ve aday kontrolü için grafikte canlı durum şeridi, hareketli bağlantılar ve aktif düğüm halkası. Büyütülmüş görünüm ve azaltılmış hareket Electron'da kontrol edildi.
+- [x] Tek kelimelik aramalarda tekrar eden siteleri çeşitlendir ve eşleşen konu sayfalarını koru. Haberler dalı canlı denemesi [raporlandı](../../docs/PR13-TEST.md).
+- [x] Dal önizlemesi, seçimle bağımsız arama, site sayfalaması ve küçük etkinlik göstergesi [denendi](../../docs/PR13-TEST.md).
+- [x] Bağlam dalı açıldığında ana sorgu, seçilen düğüm ve yeni bulunan siteleri aynı grafik düzeninde göster.

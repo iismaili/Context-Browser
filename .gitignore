@@ -1,5 +1,5 @@
 # Dependencies
-node_modules/
+node_modules
 
 # Build outputs
 dist/
@@ -23,3 +23,6 @@ Thumbs.db
 
 # Local Electron user data (if redirected locally)
 .user-data/
+
+# Local relevance reviews may contain provider metadata
+quality-review/

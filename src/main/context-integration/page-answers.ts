@@ -1,6 +1,7 @@
+import { matchesBroadTopic } from '../context-engine/topics';
 import { randomUUID } from 'node:crypto';
 import type { ContextEngine, FetchLike } from '../context-engine';
-import { planQuery } from '../context-engine/query-relevance';
+import { foldTurkish, planQuery } from '../context-engine/query-relevance';
 import type { ContextMap, FailureCode, Outcome, Source } from '../../shared/context-contracts';
 import {
   parseEngineComparison,
@@ -133,6 +134,7 @@ export function createAnswersStatus(options: {
 /** Ask the local research engine for the names on one result page that answer the search. */
 export function createPageAnswers(options: {
   engine: Pick<ContextEngine, 'getMap'>;
+  verificationSites?: () => string[] | null;
   getOrigin: () => string | undefined;
   fetchImpl: FetchLike;
 }): (request: PageAnswersRequest, signal?: AbortSignal) => Promise<Outcome<PageAnswers>> {
@@ -146,17 +148,45 @@ export function createPageAnswers(options: {
       return failure('NOT_FOUND', 'Kaynak bulunamadı.');
 
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
+    const blocked = options.verificationSites?.();
+    const verifying = request.verifyIndex !== undefined;
+    const plan = planQuery(map.query);
+    const scope =
+      plan.queries[0]
+        ?.split(/\s+/)
+        .map((w) => w.split("'")[0])
+        .find((w) => w && foldTurkish(w) === plan.subject) ?? '';
+    if (verifying && !blocked) return failure('UNAVAILABLE', 'Yerel arama kapalı.');
+    const payload = pageRequest(map, node, source);
     try {
-      const response = await options.fetchImpl(new URL('/answers', origin), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: pageRequest(map, node, source),
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      });
+      const response = await options.fetchImpl(
+        new URL(verifying ? '/verify' : '/answers', origin),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: verifying
+            ? JSON.stringify({
+                page: JSON.parse(payload) as unknown,
+                index: request.verifyIndex,
+                scope,
+                blocked,
+              })
+            : payload,
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        },
+      );
       // The page itself could not be read; other pages of the topic still can.
       if (response.status === 422) return failure('NOT_FOUND', 'Sayfa okunamadı.');
       if (!response.ok) return failure('UNAVAILABLE', 'Araştırma motoru yanıt vermedi.');
       const answers = parsePageAnswers(await response.json());
+      if (
+        answers &&
+        !verifying &&
+        blocked &&
+        node.label !== REST_TOPIC &&
+        answers.source === 'page'
+      )
+        answers.canVerify = true;
       return answers
         ? { ok: true, data: answers }
         : failure('INTERNAL', 'Araştırma motoru geçersiz yanıt verdi.');
@@ -200,6 +230,65 @@ export function createSummary(options: {
   };
 }
 
+/** A page about a narrower, corroborated branch can lack the root question's wording. */
+function retainSupportedBranches(map: ContextMap, verdict: RelevanceVerdict): RelevanceVerdict {
+  const plan = planQuery(map.query);
+  if (!plan.subject) {
+    const term = foldTurkish(map.query.trim());
+    if (!/^[\p{L}\p{N}]{3,}$/u.test(term)) return verdict;
+    const off = verdict.off.filter((id) => {
+      const page = map.results.find((s) => s.id === id);
+      if (
+        page &&
+        foldTurkish(page.title)
+          .split(/[^\p{L}\p{N}]+/u)
+          .includes(term)
+      ) {
+        const address = new URL(page.url);
+        if (
+          address.pathname === '/' &&
+          address.hostname.replace(/^www\./, '').split('.')[0] === term
+        )
+          return false;
+      }
+      return (
+        !page ||
+        !map.nodes.some(
+          (node) =>
+            node.resultIds.includes(id) && matchesBroadTopic(map.query, node.label, page.title),
+        )
+      );
+    });
+    return { off };
+  }
+  const subject = plan.subject;
+  const phrase = foldTurkish(askedQuestion(map))
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+  const off = new Set(verdict.off);
+  for (const node of map.nodes) {
+    if (node.label === REST_TOPIC) continue;
+    const members = map.results.filter((s) => node.resultIds.includes(s.id));
+    const anchors = members.filter((s) =>
+      foldTurkish(s.title)
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .includes(phrase),
+    );
+    if (
+      !anchors.some((s) => !off.has(s.id)) ||
+      new Set(anchors.map((s) => new URL(s.url).hostname.replace(/^www\./, ''))).size < 2
+    )
+      continue;
+    const stem = foldTurkish(node.label).split(' ')[0]?.slice(0, 6);
+    if (!stem || stem.length < 5) continue;
+    for (const member of members) {
+      const words = foldTurkish(member.title).split(/[^\p{L}\p{N}]+/u);
+      if (words.includes(subject) && words.some((w) => w.startsWith(stem))) off.delete(member.id);
+    }
+  }
+  return { off: [...off] };
+}
+
 /** Ask the local models which results are about another subject. No page is opened for this. */
 export function createRelevance(options: {
   engine: Pick<ContextEngine, 'getMap'>;
@@ -233,7 +322,7 @@ export function createRelevance(options: {
         judged.map(({ id }) => id),
       );
       return verdict
-        ? { ok: true, data: verdict }
+        ? { ok: true, data: retainSupportedBranches(map, verdict) }
         : failure('INTERNAL', 'Araştırma motoru geçersiz yanıt verdi.');
     } catch {
       return timeout.aborted

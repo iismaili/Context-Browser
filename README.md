@@ -29,7 +29,17 @@ Bütün özellikler, kısayollar, verilerin nerede durduğu ve sorun giderme **[
 
 Uygulama Fedora Linux üzerinde denenmiştir. Windows ve macOS test edilmemiştir.
 
-### Gereksinimler
+### Fedora paketini indirdiysen
+
+Fedora x86-64 paketini kurup Context Browser’ı aç. **İndir ve kur** düğmesi eksik SearXNG ve Ollama bileşenlerini, ardından gerekirse Qwen 2.5 7B modelini indirir. Yanıt motoru RPM içindedir. Tam kurulum için yaklaşık 6,5 GB internet trafiği ve 11 GB boş alan planla. Başarılı kontrolden sonra **Başla** düğmesine bas. Sonraki açılışlarda hizmetler otomatik başlar.
+
+- İndirme sırasında geçerli dosya veya model katmanının miktarını görürsün. Paketlerin hazırlandığı sırada bulunan paket sayısı gösterilir.
+- **Durdur** ile kesebilir, **Tekrar dene** ile devam edebilirsin. Hazır programlar korunur. Küçük arama arşivi yarım kaldıysa yeniden başlar. Ollama arşivinde sunucunun desteklediği ölçüde kaldığı yerden devam edilir. Model katmanlarını Ollama yönetir.
+- **Şimdilik geç** ile doğrudan web adreslerini açabilirsin. Eksikler varsa sonraki açılışta sihirbaz geri gelir.
+- Uygulama profilinin `components-v1` klasöründeki araçlar yalnızca o profile aittir. Model Ollama’nın model deposunda saklanır. Özel hizmet adreslerine kurulum yapılmaz.
+- SearXNG için GitHub ve PyPI, Ollama için GitHub, model için Ollama kayıt hizmetine erişim gerekir. Sürümü sabitlenmiş iki uygulama arşivi SHA-256 ile doğrulanır. Ağ hatasında bağlantını kontrol edip tekrar dene. Başlatma sorunlarında Kontrol merkezi → Ayarlar → Yerel servisler bölümüne bak.
+
+### Kaynak koddan kurulum için gereksinimler
 
 - **Node.js** `>= 22.12.0` (önerilen 24 LTS, `.nvmrc` içinde tanımlı) ve `npm`
 - **Python 3.12**, `git`, `curl`, `openssl`; PDF okumak için `poppler-utils`
@@ -80,7 +90,7 @@ npm run package:rpm
 sudo dnf install ./out/context-browser-*.rpm
 ```
 
-Paket Electron'u ve cevap motorunu içerir; SearXNG, Ollama ve modeli içermez, bunlar için 2. adım gerekir. Paket imzalı değildir. Güncellemeden sonra uygulamayı kapatıp yeniden aç. Kaldırmak için `sudo dnf remove context-browser`; geçmiş ve yer imleri `~/.config/Context Browser` altında kalır.
+Paket Electron'u ve cevap motorunu içerir. SearXNG, Ollama ve model ilk açılış sihirbazında kurulabilir. Paket imzalı değildir. Güncellemeden sonra uygulamayı kapatıp yeniden aç. Kaldırmak için `sudo dnf remove context-browser`; geçmiş ve yer imleri `~/.config/Context Browser` altında kalır.
 
 ## Yerel servisler
 

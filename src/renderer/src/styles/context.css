@@ -688,15 +688,19 @@
   fill: var(--cb-muted);
   font-size: 10px;
 }
+.cb-network-branch .cb-network-source-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+.cb-network-branch .cb-network-source-domain {
+  font-size: 11px;
+}
 .cb-network-answer .cb-network-source-title {
   font-size: 14px;
   font-weight: 600;
 }
 .cb-network-answer .cb-network-dot {
   fill: var(--cb-source-node);
-}
-.cb-graph-context-detail[data-reading='true'] {
-  color: var(--cb-accent);
 }
 .cb-network-answer:hover .cb-network-source-title,
 .cb-network-answer:focus-visible .cb-network-source-title,
@@ -2447,4 +2451,72 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.cb-research-activity:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--cb-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cb-research-dial {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  margin: 0 5px;
+}
+.cb-research-info {
+  max-width: 115px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--cb-ink);
+  font-variant-numeric: tabular-nums;
+}
+.cb-graph-host > .cb-research-activity:not([hidden]) {
+  justify-content: center;
+  padding: 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cb-research-dial {
+    animation: cb-pulse-dot 1.45s ease-out infinite;
+  }
+  .cb-graph-host[data-busy='true'] .cb-network-vertex[data-active='true'] .cb-network-ring {
+    transform-box: fill-box;
+    transform-origin: center;
+    stroke: var(--cb-accent);
+    stroke-width: 3px;
+    animation: cb-radiate 1.65s ease-out infinite;
+    pointer-events: none;
+  }
+  .cb-graph-host[data-busy='true'] .cb-network-edge[data-active='true'][data-visible='true'] {
+    stroke-dasharray: 8 6;
+    stroke: var(--cb-secondary);
+    animation: cb-flow 1s linear infinite;
+  }
+  @keyframes cb-pulse-dot {
+    from {
+      box-shadow: 0 0 0 0 var(--cb-secondary);
+    }
+    to {
+      box-shadow: 0 0 0 6px transparent;
+    }
+  }
+  @keyframes cb-flow {
+    to {
+      stroke-dashoffset: -28;
+    }
+  }
+  @keyframes cb-radiate {
+    from {
+      transform: scale(0.9);
+      opacity: 0.9;
+    }
+    to {
+      transform: scale(1.7);
+      opacity: 0;
+    }
+  }
 }

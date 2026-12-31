@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from 'electron';
 import { createLogger, sanitizeErrorMessage } from '../shared/logger';
-import { startLocalServices, stopLocalServices } from './services';
+import { showSetup } from './services/setup';
+import { startLocalServices, stopLocalServices, localServices } from './services';
 import { APP_ID, APP_PRODUCT_NAME, createMainWindow } from './window';
 
 const logger = createLogger('main');
@@ -44,7 +45,10 @@ void app
   .then(() => {
     if (!isFirst) return;
     startLocalServices();
-    createMainWindow();
+    const { window } = createMainWindow();
+    window.once('show', () => {
+      void showSetup(window, localServices).catch(() => logger.warn('Setup could not finish'));
+    });
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {

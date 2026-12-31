@@ -46,6 +46,13 @@ class AnswerPages(unittest.TestCase):
         with self.assertRaises(ValueError):
             ap.load('t','https://a.example/','kısa',refuse)
 
+    def test_excerpt_alone_cannot_add_a_branch_member(self):
+        with patch.object(ap,'answers') as model:
+            result=ap.read_answers('Uzay','Gezegenler','Liste','https://a.example/',
+                                   'Güneş sistemindeki en ilginç gök cisimleri listesi',read=refuse)
+        model.assert_not_called()
+        self.assertEqual(result,dict(answers=[],source='snippet',points=[]))
+
     def test_headings_survive_a_long_page(self):
         rows=[dict(tag='p',title='',text='x '*400) for _ in range(12)]+ROWS
         chosen=ap.select(dict(rows=rows),"Bartın'da ne yenir",'')

@@ -16,6 +16,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "quality:search": "node scripts/search-quality.mjs",
+    "test:search-quality": "node --test scripts/test-search-quality.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "preview:build": "node scripts/build-preview.mjs",

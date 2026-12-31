@@ -75,6 +75,7 @@ export interface SearchRunRequest extends SearchRequestScope {
 }
 
 export interface SearchDeriveRequest extends SearchRequestScope {
+  branch?: boolean;
   mapId: Id;
   nodeId: Id;
   fresh?: boolean;
@@ -270,7 +271,7 @@ export function validateSearchDeriveRequest(
 ): ValidationResult<SearchDeriveRequest> {
   if (
     !isPlainObject(payload) ||
-    !hasOnlyKeys(payload, ['requestId', 'tabId', 'mapId', 'nodeId', 'fresh'])
+    !hasOnlyKeys(payload, ['requestId', 'tabId', 'mapId', 'nodeId', 'fresh', 'branch'])
   ) {
     return { ok: false, message: 'Geçersiz türetilmiş arama isteği.' };
   }
@@ -282,7 +283,7 @@ export function validateSearchDeriveRequest(
   if (!tabId.ok) {
     return tabId;
   }
-  if (!isFreshFlag(payload['fresh']))
+  if (!isFreshFlag(payload['fresh']) || !isFreshFlag(payload['branch']))
     return { ok: false, message: 'Geçersiz türetilmiş arama isteği.' };
   const mapId = validateEntityId(payload['mapId'], 'Harita kimliği');
   if (!mapId.ok) {
@@ -299,6 +300,7 @@ export function validateSearchDeriveRequest(
       tabId: tabId.value,
       mapId: mapId.value,
       nodeId: nodeId.value,
+      ...(payload['branch'] ? { branch: true } : {}),
       ...(payload['fresh'] ? { fresh: true } : {}),
     },
   };

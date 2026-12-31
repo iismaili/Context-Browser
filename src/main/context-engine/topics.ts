@@ -204,6 +204,9 @@ export function groupByTopic(
     const found = TOPICS.filter(
       (topic) => topic.title?.test(title) || topic.url?.test(`${host}${path}`),
     ).map((topic) => topic.label);
+    // An institution's announcements are not a separate news publisher.
+    if (found.includes('Kamu kaynakları') && found.includes('Haberler'))
+      found.splice(found.indexOf('Haberler'), 1);
     if (queryWords.length === 1 && isNamesake(host, queryWords)) found.push(namesake);
     return found;
   });
@@ -246,4 +249,16 @@ export function shortTitle(title: string, maxLength = 42): string {
   if (clean.length <= maxLength) return clean;
   const cut = clean.slice(0, maxLength);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 12)).trim()}…`;
+}
+
+/** Single-word browsing has no intent constraint. Require both the exact subject
+ * and the branch term in the title to keep a directory page in its branch. */
+export function matchesBroadTopic(query: string, label: string, title: string): boolean {
+  const subject = foldTurkish(query.trim());
+  if (!/^[\p{L}\p{N}]{3,}$/u.test(subject) || label.endsWith(' siteleri')) return false;
+  const stem = words(label)[0]?.slice(0, 5);
+  const tokens = words(title);
+  return (
+    !!stem && stem.length >= 4 && tokens.includes(subject) && tokens.some((t) => t.startsWith(stem))
+  );
 }

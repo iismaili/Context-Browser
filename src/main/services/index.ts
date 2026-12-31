@@ -2,7 +2,7 @@ import os from 'node:os';
 import { app } from 'electron';
 import type { LocalServices } from '../context-integration/ipc';
 import {
-  ANSWERS_ORIGIN,
+  answersOrigin,
   findOllamaPort,
   findProgram,
   localServices as describeServices,
@@ -13,6 +13,9 @@ import { ServiceSupervisor } from './supervisor';
 let supervisor: ServiceSupervisor | null = null;
 let preparing: Promise<void> | null = null;
 let stopped = false;
+let refresh: () => ReturnType<typeof describeServices> = () => [];
+let port = 11529;
+export const modelPort = () => port;
 
 /** On by default; the paths and the process handling are those of Linux and macOS. */
 const isManaged = () =>
@@ -31,7 +34,9 @@ export function startLocalServices(): void {
     };
     // Without this a crash of the app would leave the model in memory.
     const guard = process.platform === 'linux' ? findProgram('setpriv', places) : null;
-    supervisor = new ServiceSupervisor(describeServices(places, ollamaPort), {
+    port = ollamaPort;
+    refresh = () => describeServices(places, ollamaPort);
+    supervisor = new ServiceSupervisor(refresh(), {
       guard: guard ? [guard, '--pdeathsig', 'TERM', '--'] : [],
     });
     supervisor.start();
@@ -50,7 +55,8 @@ export function researchEnvironment(): NodeJS.ProcessEnv {
   return {
     ...process.env,
     CONTEXT_BROWSER_SEARXNG_ORIGIN: process.env['CONTEXT_BROWSER_SEARXNG_ORIGIN'] || SEARCH_ORIGIN,
-    CONTEXT_BROWSER_ANSWERS_ORIGIN: process.env['CONTEXT_BROWSER_ANSWERS_ORIGIN'] || ANSWERS_ORIGIN,
+    CONTEXT_BROWSER_ANSWERS_ORIGIN:
+      process.env['CONTEXT_BROWSER_ANSWERS_ORIGIN'] || answersOrigin(process.env),
   };
 }
 
@@ -62,6 +68,9 @@ export const localServices: LocalServices = {
   },
   restart: async (id) => {
     await preparing;
-    await supervisor?.restart(id);
+    await supervisor?.restart(
+      id,
+      refresh().find((s) => s.id === id),
+    );
   },
 };

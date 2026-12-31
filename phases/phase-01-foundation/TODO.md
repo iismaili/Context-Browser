@@ -21,6 +21,8 @@ Durumlar: `[ ]` yapılmadı · `[/]` devam ediyor · `[x]` tamamlandı · `[!]` 
 - [x] Uygulamanın temiz kurulumda açıldığını doğrula.
 
 ## 3. Electron main ve pencere güvenliği
+- [x] Deneme profilini ayrı tut, açılışta mevcut yerel hizmetlerin durumunu denetle ve ilk kullanım adımlarını göster.
+- [x] İlk kullanımda eksik bileşenleri kullanıcı onayıyla kur, ilerlemeyi göster ve iptal ile yeniden denemeyi doğrula.
 - [x] Ana `BrowserWindow` oluştur.
 - [x] `nodeIntegration: false` ayarla.
 - [x] `contextIsolation: true` ayarla.

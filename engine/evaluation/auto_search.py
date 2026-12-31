@@ -62,11 +62,13 @@ def endpoint(url):
     return f'{u.hostname}:{port}:{ip}'
 
 
-def fetch(url):
+def fetch(url,*,allow=None):
     for _ in range(4):
+        if allow and not allow(url):
+            raise ValueError("excluded")
         # Recheck and pin DNS at every hop. No cookies, config, proxies or scripts.
         args = ['curl','-q','-fsS','--noproxy','*','--proto','=http,https',
-                '--max-time','10','--max-filesize','5000000','--resolve',endpoint(url),
+                '--max-time','4' if allow else '10','--max-filesize','5000000','--resolve',endpoint(url),
                 '-w','\n%{http_code}\n%{redirect_url}','--',url]
         p = subprocess.run(args,capture_output=True,timeout=13)
         if p.returncode:
@@ -146,8 +148,8 @@ def structured(html):
     return rows[:120]
 
 
-def read_page(link):
-    url,data = fetch(link)
+def read_page(link,*,include_title=False,allow=None):
+    url,data = fetch(link,allow=allow) if allow else fetch(link)
     if data.startswith(b'%PDF'):
         p = subprocess.run(['pdftotext','-f','1','-l','10','-layout','-','-'],
                            input=data,capture_output=True,timeout=12,check=True)
@@ -156,7 +158,12 @@ def read_page(link):
     html = data.decode('utf-8',errors='replace')
     if not re.search(r'<(html|body|article|main)\b',html,re.I):
         raise ValueError('format')
-    return url,blocks(html)+structured(html)
+    rows=blocks(html)+structured(html)
+    if include_title:
+        title=BeautifulSoup(html,'html.parser').title
+        if title:
+            rows.insert(0,dict(tag='title',title='',text=title.get_text(' ',strip=True)[:240]))
+    return url,rows
 
 
 def search(question, spec, budget=5, *, initial=None, notify=None):

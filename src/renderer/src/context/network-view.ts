@@ -85,8 +85,8 @@ interface NetworkOptions {
   saveImage?: (png: Uint8Array | null) => Promise<void>;
   /** Let the graph fill the window. */
   large?: { isOn(): boolean; toggle(): void };
-  /** Show the answers of one context instead of the whole map. */
-  focus?: { node: MapNode; answers: readonly TopicAnswer[] };
+  /** Keep the parent query above the selected context and its sites or answers. */
+  focus?: { node: MapNode; answers: readonly TopicAnswer[] | null };
 }
 
 export interface MountedNetwork {
@@ -104,7 +104,7 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
     : focus
       ? buildAnswerNetwork(map, focus.node, focus.answers)
       : buildNetwork(map);
-  const answers = new Map(focus?.answers.map((answer) => [answer.id, answer]));
+  const answers = new Map(focus?.answers?.map((answer) => [answer.id, answer]));
   const width = direct ? RESULT_NETWORK_WIDTH : NETWORK_WIDTH;
   const height = direct ? RESULT_NETWORK_HEIGHT : NETWORK_HEIGHT;
   // Labels of the outer points reach past the drawing when the graph is as narrow as its height.
@@ -113,6 +113,7 @@ export function mountNetwork(map: ContextMap, actions: NetworkOptions): MountedN
   const container = document.createElement('div');
   container.className = 'cb-network';
   if (direct) container.classList.add('cb-network-results');
+  else if (focus?.answers === null) container.classList.add('cb-network-branch');
   const canvas = svg('svg', {
     class: 'cb-network-canvas',
     viewBox: `${-margin} 0 ${width + 2 * margin} ${height}`,
