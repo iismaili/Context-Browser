@@ -27,17 +27,37 @@ Bütün özellikler, kısayollar, verilerin nerede durduğu ve sorun giderme **[
 
 ## Kurulum
 
-Uygulama Fedora Linux üzerinde denenmiştir. Windows ve macOS test edilmemiştir.
+### Hazır kurulum dosyası
 
-### Fedora paketini indirdiysen
+[Sürümler sayfasından](https://github.com/iismaili/Context-Browser/releases) sistemine uygun dosyayı indir ve kur:
 
-Fedora x86-64 paketini kurup Context Browser’ı aç. **İndir ve kur** düğmesi eksik SearXNG ve Ollama bileşenlerini, ardından gerekirse Qwen 2.5 7B modelini indirir. Yanıt motoru RPM içindedir. Tam kurulum için yaklaşık 6,5 GB internet trafiği ve 11 GB boş alan planla. Başarılı kontrolden sonra **Başla** düğmesine bas. Sonraki açılışlarda hizmetler otomatik başlar.
+| Sistem | Dosya | İlk açılışta |
+| --- | --- | --- |
+| Windows 10/11 (x64) | `…-win-x64.exe` | "Windows bilgisayarınızı korudu" çıkarsa **Ek bilgi → Yine de çalıştır** |
+| macOS, Apple işlemci | `…-mac-arm64.dmg` | Uygulamalar klasörüne sürükle. Açılmazsa Sistem Ayarları → Gizlilik ve Güvenlik → **Yine de Aç** |
+| macOS, Intel işlemci | `…-mac-x64.dmg` | Aynı |
+| Ubuntu, Debian | `…-linux-amd64.deb` | `sudo apt install ./dosya.deb` |
+| Fedora | `context-browser-….rpm` | `sudo dnf install ./dosya.rpm` |
+| Diğer Linux | `…-linux-x86_64.AppImage` | Çalıştırma izni ver ve aç; sistemde `curl` olmalı |
 
-- İndirme sırasında geçerli dosya veya model katmanının miktarını görürsün. Paketlerin hazırlandığı sırada bulunan paket sayısı gösterilir.
-- **Durdur** ile kesebilir, **Tekrar dene** ile devam edebilirsin. Hazır programlar korunur. Küçük arama arşivi yarım kaldıysa yeniden başlar. Ollama arşivinde sunucunun desteklediği ölçüde kaldığı yerden devam edilir. Model katmanlarını Ollama yönetir.
-- **Şimdilik geç** ile doğrudan web adreslerini açabilirsin. Eksikler varsa sonraki açılışta sihirbaz geri gelir.
-- Uygulama profilinin `components-v1` klasöründeki araçlar yalnızca o profile aittir. Model Ollama’nın model deposunda saklanır. Özel hizmet adreslerine kurulum yapılmaz.
-- SearXNG için GitHub ve PyPI, Ollama için GitHub, model için Ollama kayıt hizmetine erişim gerekir. Sürümü sabitlenmiş iki uygulama arşivi SHA-256 ile doğrulanır. Ağ hatasında bağlantını kontrol edip tekrar dene. Başlatma sorunlarında Kontrol merkezi → Ayarlar → Yerel servisler bölümüne bak.
+Uyarılar, paketler ücretli bir geliştirici sertifikasıyla imzalanmadığı için çıkar.
+
+### Kurulum sihirbazı
+
+Uygulama ilk açıldığında araştırma için gereken araçları denetler. **İndir ve kur** düğmesi eksikleri sırayla kurar:
+
+1. **SearXNG** (web araması) ve kendi Python ortamı
+2. **Ollama** (modeli çalıştıran program)
+3. **Yanıt motorunun** Python paketleri
+4. **Qwen 2.5 7B** modeli (4,7 GB)
+
+Bunlar olmadan araştırma çalışmadığı için ilk kurulum atlanamaz; **Çık** uygulamayı kapatır, sonraki açılışta sihirbaz geri gelir. Zaten kurulu olanlar korunur ve yeniden indirilmez.
+
+- Windows ve Linux'ta yaklaşık 7 GB, macOS'ta 5 GB indirilir. En az 12 GB boş alan ve 8 GB bellek önerilir.
+- Bilgisayarında Python kurulu olması gerekmez; sihirbaz kendi kopyasını kullanır, sistemindekini değiştirmez.
+- **Durdur** ile kesebilir, **Tekrar dene** ile sürdürebilirsin. Büyük dosyalar kaldığı yerden devam eder.
+- Araçlar kullanıcı verisi klasöründeki `components-v1` altına, model Ollama'nın kendi deposuna kurulur. Yönetici izni istenmez.
+- Sürümler sabittir; SearXNG, Ollama ve kurulum aracı arşivleri SHA-256 ile doğrulanır. GitHub, PyPI ve Ollama adreslerine erişim gerekir.
 
 ### Kaynak koddan kurulum için gereksinimler
 
@@ -83,7 +103,17 @@ ollama pull qwen2.5:7b
 npm run dev
 ```
 
-### Kurulum paketi (Fedora)
+### Kurulum dosyası üretme
+
+Her sistemin dosyası o sistemde üretilir ve `out/installers/` altına yazılır:
+
+```bash
+npm run package
+```
+
+`v0.7.0` gibi bir etiket gönderilince GitHub Actions üç sistemde de kurulumu dener, dosyaları üretir ve taslak bir sürüme ekler.
+
+Fedora paketi:
 
 ```bash
 npm run package:rpm
@@ -121,7 +151,9 @@ Araştırma bu bilgisayardaki üç programı kullanır. Uygulama açılırken bu
 | `npm run dev` | `main`, `preload`, `renderer` çıktılarını derler ve Electron uygulamasını geliştirme modunda başlatır. |
 | `npm run build` | `dist/` altına derleme üretir (`NODE_ENV=production npm run build` ile production build). |
 | `npm start` | Derler ve Electron uygulamasını başlatır. |
+| `npm run package` | Bu sistemin kurulum dosyasını `out/installers/` altında üretir. |
 | `npm run package:rpm` | Kurulabilir Fedora paketini `out/` altında üretir. |
+| `npm run test:setup` | İlk kurulumu boş bir profilde gerçekten yapar; yaklaşık 2 GB indirir (`-- --no-model` Ollama'yı atlar). |
 | `npm run typecheck` | TypeScript `strict` tip denetimini çalıştırır. |
 | `npm run lint` | ESLint kurallarını kontrol eder. |
 | `npm run format` | Prettier ile kod biçimlendirmesini uygular. |

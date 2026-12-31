@@ -1,6 +1,6 @@
 import { accessSync, constants, existsSync } from 'node:fs';
 import path from 'node:path';
-import { components } from './installer';
+import { components, environmentPython, ollamaProgram } from './installer';
 import type { ProbeResult, ServiceDefinition } from './supervisor';
 
 export const SEARCH_ORIGIN = 'http://127.0.0.1:8888';
@@ -28,6 +28,18 @@ const PASSED_VARIABLES = [
   'XDG_CONFIG_HOME',
   'XDG_DATA_HOME',
   'XDG_RUNTIME_DIR',
+  // Windows programs do not start without these.
+  'SystemRoot',
+  'SystemDrive',
+  'windir',
+  'ComSpec',
+  'PATHEXT',
+  'TEMP',
+  'TMP',
+  'USERPROFILE',
+  'LOCALAPPDATA',
+  'APPDATA',
+  'ProgramData',
 ];
 
 export interface Places {
@@ -38,6 +50,20 @@ export interface Places {
   /** Resources of the installed app, which carry their own copy of the engine. */
   resourcesPath: string;
   userData: string;
+  /** Whether a Python of the computer has the packages of the engine; not asked when absent. */
+  hasPackages?: (python: string) => boolean;
+}
+
+/** The research engine: chosen by the user, inside the installed app, or beside the code. */
+export function engineFolder({ env, resourcesPath, appPath }: Places): string | null {
+  return (
+    [
+      env['CONTEXT_BROWSER_ENGINE_DIR'] ?? '',
+      path.join(resourcesPath, 'engine'),
+      path.join(appPath, 'engine'),
+      path.resolve(appPath, '../context-ai'),
+    ].find((dir) => dir && existsSync(path.join(dir, 'evaluation/answer_pages.py'))) ?? null
+  );
 }
 
 export function findProgram(name: string, { env, home }: Pick<Places, 'env' | 'home'>) {
@@ -46,8 +72,16 @@ export function findProgram(name: string, { env, home }: Pick<Places, 'env' | 'h
     path.join(home, '.local/bin'),
     '/usr/local/bin',
     '/usr/bin',
+    // Where Ollama's own installers and Homebrew put programs.
+    '/opt/homebrew/bin',
+    '/Applications/Ollama.app/Contents/Resources',
+    path.join(env['LOCALAPPDATA'] ?? '', 'Programs/Ollama'),
   ].filter((folder) => path.isAbsolute(folder));
-  return folders.map((folder) => path.join(folder, name)).find(isProgram) ?? null;
+  return (
+    folders
+      .map((folder) => path.join(folder, process.platform === 'win32' ? `${name}.exe` : name))
+      .find(isProgram) ?? null
+  );
 }
 
 function isProgram(file: string): boolean {
@@ -99,10 +133,13 @@ export async function findOllamaPort(ask: typeof probe = probe): Promise<number>
 
 /** The programs this app looks after. An address set by the user to another place is left alone. */
 export function localServices(places: Places, ollamaPort: number): ServiceDefinition[] {
-  const { env, home, appPath, resourcesPath, userData } = places;
-  const base = Object.fromEntries(
-    PASSED_VARIABLES.flatMap((name) => (env[name] ? [[name, env[name]]] : [])),
-  );
+  const { env, home, resourcesPath, userData } = places;
+  const base: NodeJS.ProcessEnv = {
+    ...(Object.fromEntries(
+      PASSED_VARIABLES.flatMap((name) => (env[name] ? [[name, env[name]]] : [])),
+    ) as NodeJS.ProcessEnv),
+    PYTHONUTF8: '1',
+  };
   const isOurs = (value: string | undefined, origin: string) =>
     !value || value.replace(/\/$/, '') === origin;
   const services: ServiceDefinition[] = [];
@@ -114,7 +151,7 @@ export function localServices(places: Places, ollamaPort: number): ServiceDefini
     const useManaged =
       !env['CONTEXT_BROWSER_SEARXNG_DIR'] && existsSync(path.join(managed, 'settings.yml'));
     const folder = useManaged ? managed : existing;
-    const server = path.join(folder, useManaged ? '.venv/bin/python' : '.venv/bin/granian');
+    const server = useManaged ? environmentPython(folder) : path.join(folder, '.venv/bin/granian');
     const settings = useManaged
       ? path.join(folder, 'settings.yml')
       : path.join(home, '.config/context-ai-searxng/settings.yml');
@@ -140,7 +177,7 @@ export function localServices(places: Places, ollamaPort: number): ServiceDefini
 
   const origin = answersOrigin(env);
   if (isOurs(env['CONTEXT_BROWSER_ANSWERS_ORIGIN'], origin)) {
-    const installed = path.join(components(userData), 'model/bin/ollama');
+    const installed = ollamaProgram(path.join(components(userData), 'model'));
     services.push({
       id: 'model',
       command: isProgram(installed) ? installed : findProgram('ollama', places),
@@ -150,14 +187,13 @@ export function localServices(places: Places, ollamaPort: number): ServiceDefini
       probe: () => probe(ollamaUrl(ollamaPort), isOllama),
     });
     const bundled = path.join(resourcesPath, 'engine');
-    const folder = [
-      env['CONTEXT_BROWSER_ENGINE_DIR'] ?? '',
-      bundled,
-      path.join(appPath, 'engine'),
-      path.resolve(appPath, '../context-ai'),
-    ].find((dir) => dir && existsSync(path.join(dir, 'evaluation/answer_pages.py')));
-    const own = folder ? path.join(folder, '.venv/bin/python') : '';
-    const python = isProgram(own) ? own : findProgram('python3', places);
+    const folder = engineFolder(places);
+    const prepared = [
+      environmentPython(path.join(components(userData), 'engine')),
+      ...(folder ? [environmentPython(folder)] : []),
+    ].find(isProgram);
+    const system = prepared ? null : findProgram('python3', places);
+    const python = prepared ?? (system && places.hasPackages?.(system) !== false ? system : null);
     services.push({
       id: 'answers',
       command: folder ? python : null,

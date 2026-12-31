@@ -22,6 +22,8 @@ Bu rehber uygulamayı kullananlar içindir. Kurulum ve geliştirme bilgisi [READ
 
 ## 1. Başlangıç: ilk araştırman
 
+Uygulamayı ilk kez açtığında kurulum sihirbazı gelir. **İndir ve kur** düğmesine bas ve bitmesini bekle; ayrıntılar [README](../README.md#kurulum-sihirbazı) içinde.
+
 1. Üstteki kutuya bir konu veya soru yaz, örneğin `bartında ne yenir`, ve `Enter`'a bas.
 2. Sonuçlar grafik olarak açılır. Konulara ayrılmış hali için **Bağlam grafiği** düğmesine bas.
 3. Bir konuya tıkla. O konunun sayfaları okunur, bulunan cevaplar konunun çevresine eklenir.
@@ -178,7 +180,7 @@ Kısayollar web sayfası odaktayken de çalışır. macOS'ta `Ctrl` yerine `Cmd`
 
 ## 14. Verilerin nerede durur
 
-Hesap veya eşitleme yoktur. Veriler bilgisayarında, Linux'ta `~/.config/Context Browser` klasöründe **şifresiz** durur.
+Hesap veya eşitleme yoktur. Veriler bilgisayarında **şifresiz** durur: Linux'ta `~/.config/Context Browser`, Windows'ta `%APPDATA%\Context Browser`, macOS'ta `~/Library/Application Support/Context Browser`.
 
 | Veri | Süre | Nasıl silinir |
 | --- | --- | --- |

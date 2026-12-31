@@ -13,19 +13,13 @@ import {
 } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ENGINE_FILES } from './engine-files.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const engine = path.resolve(process.env.CONTEXT_BROWSER_ENGINE_DIR ?? path.join(root, 'engine'));
 const out = path.join(root, 'out');
 const stage = path.join(out, 'stage');
 const target = path.join(stage, 'opt/context-browser');
-/** The answer service and every module it imports; experiments and data stay out. */
-const ENGINE_FILES = [
-  ...'adaptive answer_pages auto_search autonomous bartin_evidence bartin_review candidate_check comparison context_links discover entity_review graph_view html_structure open_relations page_question passages relevance resolve_roles summary verify_graph'
-    .split(' ')
-    .map((name) => `evaluation/${name}.py`),
-  'skills/web_search.py',
-];
 
 const run = (command, args, options = {}) =>
   execFileSync(command, args, { cwd: root, stdio: ['ignore', 'pipe', 'inherit'], ...options });

@@ -10,10 +10,10 @@
 
 Name:           context-browser
 Version:        %{app_version}
-Release:        2
+Release:        1
 Summary:        Aramayı konulara ayıran yerel araştırma tarayıcısı
 License:        LicenseRef-Proprietary
-Requires:       python3, python3-beautifulsoup4, python3-numpy, curl, poppler-utils, util-linux, python3.12, python-pip-wheel, tar, zstd
+Requires:       python3, python3-beautifulsoup4, python3-numpy, curl, poppler-utils, util-linux, tar
 
 %description
 Arama sonuçlarını konulara ayırır, sayfaları bu bilgisayarda okur ve kaynaklı cevap çıkarır.

@@ -1,3 +1,4 @@
+import { environmentPython } from '../src/main/services/installer';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -239,6 +240,21 @@ describe('finding the services', () => {
     put('bin/python3');
     const answers = localServices(places, 1).find(({ id }) => id === 'answers');
     expect(answers?.cwd).toBe(path.resolve(own, '../..'));
+  });
+
+  it('leaves out a Python without the packages and uses the prepared one', () => {
+    const { put, places } = setup();
+    put('resources/engine/evaluation/answer_pages.py');
+    put('bin/python3');
+    const command = () =>
+      localServices({ ...places, hasPackages: () => false }, 1).find(({ id }) => id === 'answers')
+        ?.command;
+    expect(command()).toBeNull();
+    const folder = path.join('data/components-v1/engine');
+    const prepared = put(
+      path.relative(places.home, environmentPython(path.join(places.home, folder))),
+    );
+    expect(command()).toBe(prepared);
   });
 
   it('prefers the engine inside the installed app and gives it a writable folder', () => {

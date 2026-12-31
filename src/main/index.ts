@@ -69,7 +69,8 @@ app.on('will-quit', (event) => {
   event.preventDefault();
   void stopLocalServices().finally(() => {
     servicesStopped = true;
-    app.quit();
+    // Electron ignores a new quit until this event is over, and then the app would never end.
+    setTimeout(() => app.quit(), 0);
   });
 });
 

@@ -1,8 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import { app } from 'electron';
 import type { LocalServices } from '../context-integration/ipc';
 import {
   answersOrigin,
+  engineFolder,
   findOllamaPort,
   findProgram,
   localServices as describeServices,
@@ -17,25 +19,36 @@ let refresh: () => ReturnType<typeof describeServices> = () => [];
 let port = 11529;
 export const modelPort = () => port;
 
-/** On by default; the paths and the process handling are those of Linux and macOS. */
-const isManaged = () =>
-  process.env['CONTEXT_BROWSER_SERVICES'] !== 'off' && process.platform !== 'win32';
+/** On by default. */
+const isManaged = () => process.env['CONTEXT_BROWSER_SERVICES'] !== 'off';
+
+function hasPackages(python: string): boolean {
+  try {
+    execFileSync(python, ['-c', 'import bs4, numpy'], { stdio: 'ignore', timeout: 8_000 });
+    return true;
+  } catch {
+    return false; // The setup then prepares its own Python.
+  }
+}
+
+const places = () => ({
+  env: process.env,
+  home: os.homedir(),
+  appPath: app.getAppPath(),
+  resourcesPath: process.resourcesPath,
+  userData: app.getPath('userData'),
+  hasPackages,
+});
+export const engine = () => engineFolder(places());
 
 export function startLocalServices(): void {
   if (!isManaged() || preparing) return;
   preparing = findOllamaPort().then((ollamaPort) => {
     if (stopped) return;
-    const places = {
-      env: process.env,
-      home: os.homedir(),
-      appPath: app.getAppPath(),
-      resourcesPath: process.resourcesPath,
-      userData: app.getPath('userData'),
-    };
     // Without this a crash of the app would leave the model in memory.
-    const guard = process.platform === 'linux' ? findProgram('setpriv', places) : null;
+    const guard = process.platform === 'linux' ? findProgram('setpriv', places()) : null;
     port = ollamaPort;
-    refresh = () => describeServices(places, ollamaPort);
+    refresh = () => describeServices(places(), ollamaPort);
     supervisor = new ServiceSupervisor(refresh(), {
       guard: guard ? [guard, '--pdeathsig', 'TERM', '--'] : [],
     });

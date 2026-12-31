@@ -24,7 +24,7 @@ window.addEventListener('DOMContentLoaded', () => {
   guide.onclick = () => send('guide');
   later.onclick = () => send(working ? 'cancel' : 'close');
   ipcRenderer.on(SETUP_STATE, (_, state: SetupState) => {
-    const { stage, items, message, total, done } = state;
+    const { stage, items, message, total, done, hint, required } = state;
     document.body.dataset['stage'] = stage;
     ready = stage === 'ready';
     working = stage === 'working';
@@ -63,18 +63,13 @@ window.addEventListener('DOMContentLoaded', () => {
       note.textContent = (bytes(done) + ' / ' + bytes(total)).replaceAll('.', ',');
     } else {
       meter.removeAttribute('value');
-      if (!ready && !working && !failed)
-        note.textContent = items.some((i) => i.name.startsWith('Ollama') && !i.ready)
-          ? 'Tam kurulum için yaklaşık 6,5 GB indirme ve 11 GB boş alan gerekebilir.'
-          : items.some((i) => i.name.startsWith('Qwen') && !i.ready)
-            ? 'Model için en az 5 GB boş alan ayır.'
-            : 'Arama kurulumu için en az 600 MB boş alan ayır.';
+      if (!ready && !working && !failed) note.textContent = hint;
     }
     start.disabled = false;
     start.hidden = working;
     start.textContent = ready ? 'Başla' : failed ? 'Tekrar dene' : 'İndir ve kur';
     later.hidden = ready;
-    later.textContent = working ? 'Durdur' : 'Şimdilik geç';
+    later.textContent = working ? 'Durdur' : required ? 'Çık' : 'Şimdilik geç';
     guide.hidden = working || ready;
   });
 });

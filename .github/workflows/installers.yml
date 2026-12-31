@@ -1,0 +1,59 @@
+# Builds the installers on Windows, macOS and Linux and really runs the first setup on each.
+# A tag such as v0.7.0 also puts them into a draft release.
+name: installers
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/installers.yml
+      - packaging/**
+      - scripts/package-app.mjs
+      - scripts/qa-setup*
+      - src/main/services/**
+      - engine/requirements.txt
+permissions:
+  contents: read
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx install-electron
+      - run: npm test
+      - name: First setup in an empty profile
+        run: npm run test:setup
+      - name: Build the installers
+        run: npm run package
+      - name: Start the packaged app
+        run: node scripts/qa-packaged.mjs
+      - name: Add to the draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --draft --verify-tag --title "Context Browser $TAG" --notes "Kurulum adımları README dosyasında." || true
+          find out/installers -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) -print0 |
+            xargs -0 gh release upload "$TAG" --clobber

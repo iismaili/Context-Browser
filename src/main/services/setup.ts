@@ -1,11 +1,13 @@
 import { app, BrowserWindow, ipcMain, shell, type IpcMainEvent } from 'electron';
 import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { LocalServices } from '../context-integration/ipc';
 import { answersOrigin, probe } from './local-services';
-import { modelPort } from './index';
+import { modelDownload, QWEN_BYTES } from './downloads';
+import { engine, modelPort } from './index';
 import { checkSpace, installTool, pullModel, SetupError, type Progress } from './installer';
 import { SETUP_ACTION, SETUP_STATE, type SetupState } from '../../shared/setup';
 import type { ServiceId, ServiceState } from '../../shared/local-services';
@@ -23,13 +25,17 @@ const states: Record<ServiceState, string> = {
   failed: 'Başlatılamadı',
   starting: 'Başlatılıyor',
 };
+const gigabytes = (bytes: number) => (bytes / 1e9).toFixed(1).replace('.', ',') + ' GB';
 const ready = (s: ServiceState) => s === 'running' || s === 'external';
 export async function inspectSetup(services: LocalServices) {
   await Promise.all(services.list().map((s) => services.ready(s.id, 8000)));
   const list = services.list();
   const items = list.map((s) => ({
     name: titles[s.id],
-    status: s.state === 'missing' && s.id === 'model' ? '1,76 GB' : states[s.state],
+    status:
+      s.state === 'missing' && s.id === 'model'
+        ? gigabytes(modelDownload()?.size ?? 0)
+        : states[s.state],
     ready: ready(s.state),
   }));
   const answers = list.find((s) => s.id === 'answers');
@@ -50,6 +56,21 @@ export async function inspectSetup(services: LocalServices) {
   return items;
 }
 
+type Item = Awaited<ReturnType<typeof inspectSetup>>[number];
+/** What the missing parts will cost, in words. */
+export function setupHint(items: readonly Item[], memory = os.totalmem()): string {
+  const missing = (name: string) => items.some((i) => i.name === name && !i.ready);
+  const runner = missing(titles.model) ? (modelDownload()?.size ?? 0) : 0;
+  const model = missing(qwen) ? QWEN_BYTES : 0;
+  const python = missing(titles.search) || missing(titles.answers) ? 200e6 : 0;
+  const download = runner + model + python;
+  if (!download) return '';
+  const size = `Yaklaşık ${gigabytes(download)} indirilecek, ${gigabytes(runner * 3 + model + python * 5)} boş alan gerekiyor.`;
+  return memory < 7.5e9
+    ? size + ' Bilgisayarının belleği 8 GB’ın altında; model çok yavaş çalışabilir.'
+    : size;
+}
+
 export async function installMissing(
   services: LocalServices,
   profile: string,
@@ -61,10 +82,15 @@ export async function installMissing(
     signal.throwIfAborted();
     const service = services.list().find((s) => s.id === id);
     if (!service || ready(service.state)) continue;
-    if (service.state === 'missing' && id !== 'answers') {
+    if (service.state === 'missing') {
       if (id === 'search' && process.env['CONTEXT_BROWSER_SEARXNG_DIR'])
         throw new SetupError('Özel SearXNG klasörünü kontrol et.');
-      await installTool(profile, app.getAppPath(), id, signal, progress);
+      await installTool(
+        { profile, appPath: app.getAppPath(), engine: engine() },
+        id,
+        signal,
+        progress,
+      );
     }
     signal.throwIfAborted();
     progress(titles[id] + ' başlatılıyor');
@@ -99,6 +125,8 @@ export async function showSetup(parent: BrowserWindow, services: LocalServices):
   const marker = path.join(profile, 'setup-v2');
   const items = await inspectSetup(services);
   const complete = () => items.every((i) => i.ready);
+  // Later on a stopped service must not lock the user out of the browser.
+  const required = !existsSync(marker);
   if (parent.isDestroyed() || (complete() && existsSync(marker))) return;
   const file = path.join(__dirname, '../setup.html');
   const win = new BrowserWindow({
@@ -129,6 +157,8 @@ export async function showSetup(parent: BrowserWindow, services: LocalServices):
       stage,
       items,
       message,
+      hint: setupHint(items),
+      required,
       ...(done !== undefined && total ? { done, total } : {}),
     };
     wc.send(SETUP_STATE, state);
@@ -191,6 +221,7 @@ export async function showSetup(parent: BrowserWindow, services: LocalServices):
   win.once('closed', () => {
     ipcMain.removeListener(SETUP_ACTION, receive);
     job?.abort();
+    if (required && !complete()) app.quit();
   });
   wc.on('did-finish-load', () => {
     if (complete()) {
@@ -201,7 +232,9 @@ export async function showSetup(parent: BrowserWindow, services: LocalServices):
     } else
       send(
         'offer',
-        'Eksik araçlar yalnızca bu profil için kurulacak. Kurulu bileşenlerin korunacak.',
+        required
+          ? 'Araştırma için bu araçlar şart. Kurulum tek tıkla yapılır, kurulu olanlar korunur.'
+          : 'Eksik araçlar yalnızca bu profil için kurulacak. Kurulu bileşenlerin korunacak.',
       );
     win.show();
   });

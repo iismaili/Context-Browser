@@ -1,9 +1,12 @@
 {
   "name": "context-browser",
   "productName": "Context Browser",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
-  "description": "Chromium-based desktop browser shell built on Electron (Phase 1 foundation).",
+  "description": "Aramayı konulara ayıran, sayfaları bilgisayarında okuyan araştırma tarayıcısı.",
+  "author": "Context Browser",
+  "homepage": "https://github.com/iismaili/Context-Browser",
+  "desktopName": "context-browser.desktop",
   "main": "dist/main/index.js",
   "engines": {
     "node": ">=22.12.0"
@@ -23,7 +26,9 @@
     "preview:build": "node scripts/build-preview.mjs",
     "build:release": "node scripts/build.mjs --production",
     "verify:release": "node scripts/verify-renderer-release.mjs",
+    "package": "node scripts/package-app.mjs",
     "package:rpm": "node scripts/package-rpm.mjs",
+    "test:setup": "node scripts/qa-setup.mjs",
     "test:electron": "node scripts/qa-electron.mjs",
     "release:check": "npm run typecheck && npm test && npm run lint && npm run format:check && npm run build:release && npm run verify:release"
   },
@@ -31,6 +36,7 @@
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.5",
     "electron": "45.8.2",
+    "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
     "globals": "17.15.0",
