@@ -55,11 +55,13 @@ async function run(cmd: string, args: string[], { cwd, signal, problem, env, inp
   await new Promise<void>((resolve, reject) => {
     const child = spawn(cmd, args, {
       cwd,
-      stdio: [input ? 'pipe' : 'ignore', 'ignore', 'ignore'],
+      stdio: [input ? 'pipe' : 'ignore', 'ignore', 'pipe'],
       detached: !windows,
       windowsHide: true,
       env: { ...(Object.fromEntries(passed) as NodeJS.ProcessEnv), PYTHONUTF8: '1', ...env },
     });
+    let said = '';
+    child.stderr?.on('data', (text: Buffer) => (said = (said + text.toString()).slice(-2000)));
     const cancel = () => {
       if (!child.pid) return;
       if (windows)
@@ -75,11 +77,11 @@ async function run(cmd: string, args: string[], { cwd, signal, problem, env, inp
         }
     };
     signal.addEventListener('abort', cancel, { once: true });
-    child.once('error', () => reject(new SetupError(problem)));
+    child.once('error', (cause) => reject(new SetupError(problem, { cause })));
     child.once('close', (code) => {
       signal.removeEventListener('abort', cancel);
       if (code === 0) resolve();
-      else reject(new SetupError(problem));
+      else reject(new SetupError(problem, { cause: `${path.basename(cmd)} ${code}: ${said}` }));
     });
     if (input && child.stdin) input(child.stdin).catch(cancel);
   });
@@ -170,7 +172,8 @@ async function extract(archive: string, url: string, stage: string, signal: Abor
     ? path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32/tar.exe')
     : 'tar';
   // Both the GNU and the BSD program (Windows, macOS) understand these options.
-  const args = ['-x', '-o', '-f', zstd ? '-' : archive];
+  // A relative path, as the one of Windows cannot open every letter a user name may have.
+  const args = ['-x', '-o', '-f', zstd ? '-' : path.relative(stage, archive)];
   if (url === SEARCH_SOURCE.url) args.push('--strip-components=1', '--exclude=*/utils/*');
   else if (url.includes('/uv-') && !url.endsWith('.zip')) args.push('--strip-components=1');
   await run(tar, args, {
