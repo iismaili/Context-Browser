@@ -9,6 +9,7 @@ import {
   type Source,
 } from '../../shared/context-contracts';
 import { createLogger } from '../../shared/logger';
+import { createR13SourceScorer, createSourceScorer, sourceIdentityKey } from './source-quality';
 import { isAllowedNavigationUrl } from '../browser/url';
 
 const logger = createLogger('search-providers');
@@ -46,36 +47,43 @@ export interface RawProviderResultItem {
   snippet: unknown;
 }
 
+// Bound local scoring work independently of the provider response size.
+const MAX_RANKING_CANDIDATES = MAX_SEARCH_RESULTS * 5;
+
 export function normalizeProviderResults(
   items: readonly RawProviderResultItem[],
   maxResults = MAX_SEARCH_RESULTS,
+  query = '',
+  rankingVersion: 'r13' | 'r15' = 'r15',
 ): Source[] {
-  const cap = Math.min(MAX_SEARCH_RESULTS, Math.max(1, Math.floor(maxResults)));
-  const seenUrls = new Set<string>();
-  const normalized: Source[] = [];
+  const cap = Math.min(
+    MAX_SEARCH_RESULTS,
+    Math.max(1, Number.isFinite(maxResults) ? Math.floor(maxResults) : MAX_SEARCH_RESULTS),
+  );
+  const score = rankingVersion === 'r13' ? createR13SourceScorer(query) : createSourceScorer(query);
+  const byIdentity = new Map<string, { source: Source; relevance: number; rank: number }>();
 
-  for (const item of items) {
-    if (normalized.length >= cap) {
-      break;
-    }
+  for (const [rank, item] of items.slice(0, MAX_RANKING_CANDIDATES).entries()) {
     const candidate = sanitizeSourceCandidate(item, 'src_temp');
     if (!candidate) {
       continue;
     }
-    const dedupeKey = candidate.url.toLowerCase();
-    if (seenUrls.has(dedupeKey)) {
-      continue;
+    const key = sourceIdentityKey(candidate.url);
+    const relevance = score(candidate);
+    const existing = byIdentity.get(key);
+    // Keep the stronger representation of duplicates, or the original provider order on ties.
+    if (!existing || relevance > existing.relevance) {
+      byIdentity.set(key, { source: candidate, relevance, rank: existing?.rank ?? rank });
     }
-    seenUrls.add(dedupeKey);
-
-    const urlHash = createHash('sha256').update(dedupeKey).digest('hex').slice(0, 10);
-    normalized.push({
-      ...candidate,
-      id: `src_${normalized.length + 1}_${urlHash}`,
-    });
   }
 
-  return normalized;
+  return [...byIdentity.entries()]
+    .sort((a, b) => b[1].relevance - a[1].relevance || a[1].rank - b[1].rank)
+    .slice(0, cap)
+    .map(([key, entry], index) => ({
+      ...entry.source,
+      id: `src_${index + 1}_${createHash('sha256').update(key).digest('hex').slice(0, 10)}`,
+    }));
 }
 
 export async function executeBoundedFetch(
@@ -241,7 +249,7 @@ export class BraveSearchProvider implements SearchProvider {
       snippet: entry['description'] ?? entry['snippet'] ?? '',
     }));
 
-    return normalizeProviderResults(candidates, maxResults);
+    return normalizeProviderResults(candidates, maxResults, query);
   }
 
   public async testConnection(
@@ -315,7 +323,12 @@ export class SearxngSearchProvider implements SearchProvider {
     const merged = Array.from({ length: longest }, (_, i) =>
       lists.flatMap((list) => list.slice(i, i + 1)),
     ).flat();
-    return normalizeProviderResults(rankByRelevance(plan, merged), maxResults);
+    const ranked = rankByRelevance(plan, merged);
+    // Exact phrasing can crowd out the alternate wording. Preserve the combined
+    // shortlist before applying lexical ranking to multi-query searches.
+    const candidates =
+      plan.queries.length > 1 ? normalizeProviderResults(ranked, MAX_SEARCH_RESULTS) : ranked;
+    return normalizeProviderResults(candidates, maxResults, query);
   }
 
   private async fetchCandidates(
@@ -448,7 +461,7 @@ export class SerpApiSearchProvider implements SearchProvider {
       snippet: entry['snippet'] ?? '',
     }));
 
-    return normalizeProviderResults(candidates, maxResults);
+    return normalizeProviderResults(candidates, maxResults, query);
   }
 
   public async testConnection(
@@ -564,8 +577,10 @@ function extractNestedArray(
   if (!Array.isArray(cursor)) {
     return [];
   }
-  return cursor.filter(
-    (item): item is Record<string, unknown> =>
-      typeof item === 'object' && item !== null && !Array.isArray(item),
-  );
+  return cursor
+    .slice(0, MAX_RANKING_CANDIDATES)
+    .filter(
+      (item): item is Record<string, unknown> =>
+        typeof item === 'object' && item !== null && !Array.isArray(item),
+    );
 }

@@ -52,6 +52,29 @@ describe('result relevance', () => {
     ]);
   });
 
+  it('keeps the alternate wording in the shortlist even with 20 exact titles', async () => {
+    const query = "İzmir'de ne yenir?";
+    const alternative = 'https://example.org/local';
+    const provider = new SearxngSearchProvider({
+      getBaseUrl: () => 'http://127.0.0.1:8888',
+      fetchImpl: (url) => {
+        const text = new URL(url).searchParams.get('q');
+        const results = text?.includes('yöresel')
+          ? [{ title: 'İzmir yöresel yemekler', url: alternative, content: 'İzmir mutfağı' }]
+          : Array.from({ length: 20 }, (_, i) => ({
+              title: query,
+              url: 'https://example.org/' + i,
+              content: query,
+            }));
+        return Promise.resolve(Response.json({ results }));
+      },
+    });
+    const sources = await provider.search(query);
+    expect(sources).toHaveLength(20);
+    expect(sources.map((s) => s.url)).toContain(alternative);
+    expect(sources[0]?.title).toBe(query);
+  });
+
   it('survives one failed wording and reports a total failure', async () => {
     const reply = () =>
       new Response(JSON.stringify({ results: [{ title: 'Bartın', url: 'https://a.test/' }] }));

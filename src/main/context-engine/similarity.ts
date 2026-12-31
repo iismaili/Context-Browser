@@ -8,6 +8,7 @@ import {
   type MapNode,
 } from '../../shared/context-contracts';
 import { buildTfIdfVectors, cosineSimilarity, tokenizeTerms } from './clustering';
+import { sourceIdentityKey } from './source-quality';
 
 export interface CrossLinkEngineOptions {
   threshold?: number;
@@ -28,7 +29,7 @@ function isDirectTreeRelative(mapA: ContextMap, mapB: ContextMap): boolean {
 function buildNodeDescriptor(map: ContextMap, node: MapNode): NodeDescriptor {
   const urlById = new Map<string, string>();
   for (const src of map.results) {
-    urlById.set(src.id, src.url.toLowerCase());
+    urlById.set(src.id, sourceIdentityKey(src.url));
   }
 
   const urls = new Set<string>();
