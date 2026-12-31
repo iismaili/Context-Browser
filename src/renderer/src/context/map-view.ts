@@ -353,7 +353,7 @@ export function mountMapView(
   let shownLeftOut = '';
   /** Results about another subject: how many there are, which ones, and the way back. */
   function renderLeftOut(leftOut: LeftOutPages | null): void {
-    leftOutBox.hidden = !leftOut;
+    leftOutBox.hidden = !leftOut || leftOut.checking;
     const key = JSON.stringify([listLeftOut, leftOut?.checking, leftOut?.pages.map((p) => p.id)]);
     if (!leftOut || key === shownLeftOut) return;
     shownLeftOut = key;
@@ -413,7 +413,7 @@ export function mountMapView(
     graphHost.querySelector<SVGElement>('.cb-network-query')?.focus();
   }
   function showSiteBar(sourceId: string): void {
-    const source = map.results.find((item) => item.id === sourceId);
+    const source = graph.results.find((item) => item.id === sourceId);
     const host = source ? siteOf(source.url) : '';
     if (!host) return;
     const { sites } = controller.getState();
@@ -574,10 +574,36 @@ export function mountMapView(
   dial.setAttribute('aria-hidden', 'true');
   const action = el('strong');
   const info = el('span', 'cb-research-info');
-  const meter = el('progress');
-  meter.setAttribute('aria-label', 'Araştırma ilerlemesi');
-  activity.append(dial, action, info, meter);
-  graphHost.append(activity);
+  activity.append(dial, action, info);
+  const more = btn('cb-map-action', '');
+  let second = false;
+  more.addEventListener('click', () => {
+    second = !second;
+    mountGraph();
+  });
+  count.after(more);
+  count.before(activity);
+  const toggle = btn('cb-map-action', 'Yanıtlar');
+  let useAnswers = false;
+  toggle.addEventListener('click', () => {
+    useAnswers = !useAnswers;
+    mountGraph();
+  });
+  allTopics.after(toggle);
+  let graph = map;
+  let shownBranch: WorkspaceState['branch'];
+  let overviewKey = '';
+  function previewKey(state: WorkspaceState) {
+    if (state.branch)
+      return JSON.stringify([
+        state.sourceFilter,
+        state.sites.blocked,
+        state.leftOut?.pages.map((p) => p.id),
+      ]);
+    return graphMode === 'contexts' && !state.selectedNodeId
+      ? JSON.stringify([state.leftOut?.pages.map((p) => p.id), !!state.sourceFilter])
+      : '';
+  }
   const openStatus = el('p', 'cb-map-open-status');
   openStatus.setAttribute('role', 'status');
   const contextDetail = el('p', 'cb-graph-context-detail');
@@ -604,6 +630,8 @@ export function mountMapView(
 
   function setLarge(on: boolean): void {
     host.dataset['large'] = String(on);
+    if (on) graphHost.prepend(activity);
+    else count.before(activity);
     const button = graphHost.querySelector('.cb-network-large');
     if (button) button.textContent = on ? 'Küçült' : 'Büyüt';
     if (on) document.addEventListener('keydown', leaveLarge, true);
@@ -630,6 +658,11 @@ export function mountMapView(
   }
   function refresh(state: WorkspaceState) {
     // The graph is redrawn only when the opened topic or its answers change.
+    if (state.branch !== shownBranch || overviewKey !== previewKey(state)) {
+      second = false;
+      mountGraph();
+      return;
+    }
     const nextAnswers = answersToShow(state);
     // A failed lookup changes progress only. Preserve zoom, position and keyboard focus.
     if (
@@ -653,20 +686,37 @@ export function mountMapView(
     const contexts = filterNodes(map, state.nodeFilter).filter(
       (item) => item.id === state.selectedNodeId || !item.resultIds.every((id) => off.has(id)),
     );
-    const visible = filterSources(map, state.selectedNodeId, state.sourceFilter).filter(
-      ({ id, url }) => !off.has(id) && !isListedSite(url, state.sites.blocked),
-    );
-    renderLeftOut(state.leftOut);
+    const expanded = shownBranch && !useAnswers;
+    const visible = filterSources(
+      graph,
+      expanded ? null : state.selectedNodeId,
+      state.sourceFilter,
+    ).filter(({ id, url }) => !off.has(id) && !isListedSite(url, state.sites.blocked));
+    renderLeftOut(expanded ? null : state.leftOut);
     askBox.hidden = !state.canAsk;
     renderComparison(state);
     renderQuestions(state.questions);
     if (filter.value !== state.sourceFilter) filter.value = state.sourceFilter;
-    count.textContent = `${visible.length} / ${map.results.length} sonuç`;
+    toggle.hidden = !shownBranch || !shownAnswers;
+    toggle.textContent = useAnswers ? 'Siteler' : 'Yanıtlar';
+    count.textContent = expanded
+      ? `${visible.length} farklı site`
+      : !state.selectedNodeId && overviewKey && !state.sourceFilter
+        ? `${graph.nodes.reduce((n, g) => n + g.resultIds.length, 0)} öne çıkan`
+        : `${visible.length} / ${map.results.length} sonuç`;
     const node = map.nodes.find((n) => n.id === state.selectedNodeId);
     derive.hidden = graphMode !== 'contexts' || !node;
     derive.disabled = !state.canDerive || !node;
     const all = state.readAll;
-    const detail = node ? answersText(node, state.answers, map) : all ? overviewText(all) : '';
+    const detail = expanded
+      ? shownBranch?.status === 'error'
+        ? 'Yeni kaynaklara ulaşılamadı. Dalı tekrar açarak deneyebilirsin.'
+        : ''
+      : node
+        ? answersText(node, state.answers, map)
+        : all
+          ? overviewText(all)
+          : '';
     renderSummary(graphMode === 'contexts' && !node ? state.summary : null);
     summarize.hidden = graphMode !== 'contexts' || Boolean(node) || !state.canSummarize;
     summarize.textContent = state.canSummarize === 'again' ? 'Özeti yenile' : 'Özetle';
@@ -685,31 +735,35 @@ export function mountMapView(
     const reading = state.answers?.status === 'reading' ? state.answers : null;
     const check = reading?.checking;
     const filtering = state.leftOut?.checking;
-    const task = filtering
-      ? 'Kaynaklar inceleniyor'
-      : check
-        ? 'Adaylar doğrulanıyor'
-        : reading
-          ? 'Sayfalar okunuyor'
-          : all?.running
-            ? 'Konular araştırılıyor'
-            : state.summary?.status === 'writing'
-              ? 'Özet hazırlanıyor'
-              : '';
+    const searching = shownBranch?.status === 'loading';
+    const task = searching
+      ? 'Siteler aranıyor'
+      : filtering
+        ? 'Kaynaklar inceleniyor'
+        : check
+          ? 'Adaylar doğrulanıyor'
+          : reading
+            ? 'Sayfalar okunuyor'
+            : all?.running
+              ? 'Konular araştırılıyor'
+              : state.summary?.status === 'writing'
+                ? 'Özet hazırlanıyor'
+                : '';
     const countDone = check?.done ?? reading?.read ?? all?.done;
     const total = check?.total ?? reading?.total ?? all?.total;
-    const measured = !filtering && (reading || all?.running) && total && countDone !== undefined;
+    const measured =
+      !searching && !filtering && (reading || all?.running) && total && countDone !== undefined;
     activity.hidden = !task;
     graphHost.dataset['busy'] = String(Boolean(task));
     if (task) {
       action.textContent = task;
-      const label = filtering ? map.query : check?.label || node?.label || map.query;
+      const label = searching
+        ? (node?.label ?? '')
+        : filtering
+          ? ''
+          : check?.label || node?.label || map.query;
       info.textContent = measured ? `${countDone}/${total} · ${label}` : label;
       info.title = label;
-      if (measured) {
-        meter.max = total;
-        meter.value = countDone;
-      } else meter.removeAttribute('value');
     }
     contextDetail.hidden = graphMode !== 'contexts' || !detail;
     contextDetail.textContent = detail;
@@ -730,7 +784,7 @@ export function mountMapView(
     network.update({
       nodeIds: new Set(contexts.map((n) => n.id)),
       sourceIds: new Set(visible.map((s) => s.id)),
-      selectedNodeId: state.selectedNodeId,
+      selectedNodeId: expanded ? null : state.selectedNodeId,
       selectedSourceId,
     });
   }
@@ -740,9 +794,56 @@ export function mountMapView(
     const state = controller.getState();
     shownAnswers = answersToShow(state);
     const node = map.nodes.find((item) => item.id === state.selectedNodeId);
-    network = mountNetwork(map, {
-      ...(node && shownAnswers ? { focus: { node, answers: shownAnswers } } : {}),
-      resultsOnly: graphMode === 'results',
+    shownBranch = state.branch;
+    if (!shownBranch || !shownAnswers) useAnswers = false;
+    overviewKey = previewKey(state);
+    graph = map;
+    more.hidden = true;
+    if (!shownBranch) second = false;
+    if (shownBranch && node && !useAnswers) {
+      const results = filterSources(
+        { ...map, results: shownBranch.sources },
+        null,
+        state.sourceFilter,
+      ).filter(
+        (s) =>
+          !isListedSite(s.url, state.sites.blocked) &&
+          !state.leftOut?.pages.some((p) => p.id === s.id),
+      );
+      more.hidden = results.length <= 20;
+      if (more.hidden) second = false;
+      more.textContent = second ? '← İlk 20' : 'Diğer ' + (results.length - 20) + ' →';
+      graph = {
+        ...map,
+        query: map.query + ' · ' + node.label,
+        results: second ? results.slice(20) : results.slice(0, 20),
+      };
+    } else if (!node && overviewKey && !state.sourceFilter) {
+      const hidden = new Set(state.leftOut?.pages.map((p) => p.id));
+      graph = {
+        ...map,
+        nodes: map.nodes
+          .map((n) => {
+            const sites = new Map<string, string>();
+            for (const s of filterSources(map, n.id, '')) {
+              const site = siteOf(s.url);
+              if (
+                !hidden.has(s.id) &&
+                !sites.has(site) &&
+                !isListedSite(s.url, state.sites.blocked)
+              )
+                sites.set(site, s.id);
+            }
+            return { ...n, resultIds: [...sites.values()].slice(0, 3) };
+          })
+          .filter((n) => n.resultIds.length),
+      };
+    }
+    network = mountNetwork(graph, {
+      ...(node && shownAnswers && (!shownBranch || useAnswers)
+        ? { focus: { node, answers: shownAnswers } }
+        : {}),
+      resultsOnly: graphMode === 'results' || !!(shownBranch && !useAnswers),
       large: {
         isOn: () => host.dataset['large'] === 'true',
         toggle: () => setLarge(host.dataset['large'] !== 'true'),
@@ -758,6 +859,7 @@ export function mountMapView(
       selectContext(id) {
         selectedSourceId = null;
         controller.selectNode(map.id, id);
+        if (id) void controller.expandBranch(map.id, id);
         refresh(controller.getState());
       },
       ...(state.canSetSites ? { aboutSource: showSiteBar } : {}),
@@ -778,7 +880,7 @@ export function mountMapView(
       },
     });
     const previousKeys = new Set(
-      [...graphHost.querySelectorAll('.cb-network-answer')].map((el) =>
+      [...graphHost.querySelectorAll('.cb-network-answer,.cb-network-source')].map((el) =>
         el.getAttribute('data-key'),
       ),
     );
@@ -786,10 +888,13 @@ export function mountMapView(
     graphHost.append(network.element);
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       let delay = 0;
-      for (const item of graphHost.querySelectorAll('.cb-network-answer')) {
-        if (previousKeys.has(item.getAttribute('data-key'))) continue;
+      for (const item of graphHost.querySelectorAll(
+        shownBranch && !useAnswers ? '.cb-network-source' : '.cb-network-answer',
+      )) {
+        if (shownBranch?.status === 'loading' || previousKeys.has(item.getAttribute('data-key')))
+          continue;
         item.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, delay, fill: 'backwards' });
-        delay += 35;
+        delay += shownBranch ? 18 : 35;
       }
     }
     refresh(state);

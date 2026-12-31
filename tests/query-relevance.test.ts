@@ -210,3 +210,58 @@ it('diversifies a broad topic using different publishers and keeps a fallback on
     expect(urls.includes('https://c.example/')).toBe(!fail);
   }
 });
+
+describe('independent branch searches', () => {
+  it('combines parallel wordings, ignores failed ones, scopes and deduplicates publishers', async () => {
+    const queries: string[] = [];
+    const provider = new SearxngSearchProvider({
+      getBaseUrl: () => 'http://localhost:8888',
+      fetchImpl: (url) => {
+        const q = new URL(url).searchParams.get('q')!;
+        queries.push(q);
+        if (q.endsWith('siteleri')) return Promise.resolve(new Response(null, { status: 503 }));
+        return Promise.resolve(
+          Response.json({
+            results: (q.endsWith('ler')
+              ? [
+                  ['İzmir Haberleri', 'www.a.test/story'],
+                  ['İzmir Belediyesi Haberler', 'izmir.bel.tr/news/'],
+                  ['Van Haberleri', 'b.test/'],
+                ]
+              : [
+                  ['İzmir Haber', 'a.test/'],
+                  ['İzmir Son Dakika', 'c.test/'],
+                ]
+            ).map(([title, host]) => ({ title, url: 'https://' + host, content: title })),
+          }),
+        );
+      },
+    });
+    const results = await provider.search('İzmir Haberler', {
+      branch: { query: 'İzmir', label: 'Haberler' },
+    });
+    expect(queries.sort()).toEqual(['İzmir haber', 'İzmir haber siteleri', 'İzmir haberler']);
+    expect(results.map((s) => s.url).sort()).toEqual(['https://a.test/', 'https://c.test/']);
+  });
+  it('uses the selected topic for a different kind of branch', async () => {
+    const provider = new SearxngSearchProvider({
+      getBaseUrl: () => 'http://localhost:8888',
+      fetchImpl: () =>
+        Promise.resolve(
+          Response.json({
+            results: [
+              { title: 'Konya Belediyesi', url: 'https://konya.bel.tr/', content: 'Konya' },
+              { title: 'Konya Haberleri', url: 'https://news.test/', content: 'Konya' },
+            ],
+          }),
+        ),
+    });
+    expect(
+      (
+        await provider.search('Konya Kamu kaynakları', {
+          branch: { query: 'Konya', label: 'Kamu kaynakları' },
+        })
+      ).map((s) => s.url),
+    ).toEqual(['https://konya.bel.tr/']);
+  });
+});

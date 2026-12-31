@@ -39,6 +39,7 @@ import {
   type MapSummary,
 } from './summary-model';
 import {
+  siteOf,
   isListedSite,
   NO_SITE_PREFERENCES,
   type SetSiteRequest,
@@ -106,7 +107,12 @@ type LastOperation = ({ kind: 'run' } | { kind: 'derive'; mapId: string; nodeId:
   fresh?: boolean;
 };
 
+interface Branch {
+  status: 'loading' | 'done' | 'error';
+  sources: Source[];
+}
 export interface WorkspaceState extends MapViewState {
+  branch?: Branch | undefined;
   tabId: string | null;
   query: string;
   search: SearchState;
@@ -161,6 +167,7 @@ interface TabWorkspace extends MapViewState {
 /** Renderer-only state. Each open tab owns its draft, map exploration and search lifecycle. */
 export class ContextWorkspaceController {
   private readonly sessions = new Map<string, TabWorkspace>();
+  private readonly branches = new Map<string, Branch>();
   private activeTabId: string | null = null;
   private readonly recentMaps = new Map<string, ContextMap>();
   private readonly answers = new Map<string, TopicAnswers>();
@@ -188,6 +195,7 @@ export class ContextWorkspaceController {
     const workspace = this.activeWorkspace();
     return {
       tabId: this.activeTabId,
+      branch: this.branches.get(`${this.currentMap(workspace)?.id}:${workspace?.selectedNodeId}`),
       query: workspace?.query ?? '',
       search: workspace?.session.getState() ?? { status: 'idle' },
       available: this.available,
@@ -293,6 +301,8 @@ export class ContextWorkspaceController {
     if (this.disposed || !result.ok) return result;
     const deleted = (id: string): boolean => mapId === null || id === mapId;
     for (const id of [...this.recentMaps.keys()]) if (deleted(id)) this.recentMaps.delete(id);
+    for (const key of this.branches.keys())
+      if (deleted(key.split(':')[0]!)) this.branches.delete(key);
     for (const key of [...this.answers.keys()])
       if (deleted(key.slice(0, key.indexOf(':')))) this.answers.delete(key);
     for (const id of [...this.summaries.keys()]) if (deleted(id)) this.summaries.delete(id);
@@ -439,6 +449,57 @@ export class ContextWorkspaceController {
     return workspace.session.run(workspace.query);
   }
 
+  public async expandBranch(mapId: string, nodeId: string): Promise<void> {
+    const workspace = this.activeWorkspace();
+    const map = this.currentMap(workspace);
+    const tabId = this.activeTabId;
+    if (
+      !tabId ||
+      map?.id !== mapId ||
+      workspace?.selectedNodeId !== nodeId ||
+      !this.canDerive(workspace)
+    )
+      return;
+    const key = mapId + ':' + nodeId;
+    const previous = this.branches.get(key);
+    if (previous && previous.status !== 'error') return;
+    const sites = new Map<string, Source>();
+    const add = (sources: Source[]) => {
+      for (const s of sources) {
+        const host = siteOf(s.url);
+        if (host && !sites.has(host) && !isListedSite(s.url, this.sites.blocked))
+          sites.set(host, s);
+      }
+      return [...sites.values()];
+    };
+    const pending: Branch = {
+      status: 'loading',
+      sources: add(
+        filterSources(map, nodeId, '').filter((s) => !this.leftOut.get(mapId)?.has(s.id)),
+      ),
+    };
+    if (this.branches.size >= 32) this.branches.delete(this.branches.keys().next().value!);
+    this.branches.set(key, pending);
+    this.publish();
+    const result = await this.client.derive({
+      tabId,
+      mapId,
+      nodeId,
+      requestId: 'req_' + crypto.randomUUID(),
+      branch: true,
+    });
+    if (this.branches.get(key) !== pending) return;
+    this.branches.set(
+      key,
+      result.ok
+        ? {
+            status: 'done',
+            sources: add(result.data.results.map((s) => ({ ...s, id: 'branch_' + s.id }))),
+          }
+        : { ...pending, status: 'error' },
+    );
+    this.publish();
+  }
   public selectNode(mapId: string, nodeId: string | null): void {
     const workspace = this.activeWorkspace();
     const map = this.currentMap(workspace);
@@ -1100,11 +1161,14 @@ export class ContextWorkspaceController {
     const map = this.currentMap(workspace);
     if (!workspace || map?.id !== mapId) return 'invalid';
     // A cited passage may belong to a page the current filter hides.
-    const source = (
-      passage || this.leftOut.get(mapId)?.has(sourceId)
+    const source =
+      (passage || this.leftOut.get(mapId)?.has(sourceId)
         ? map.results
         : filterSources(map, workspace.selectedNodeId, workspace.sourceFilter)
-    ).find((item) => item.id === sourceId);
+      ).find((item) => item.id === sourceId) ??
+      this.getState().branch?.sources.find(
+        (s) => s.id === sourceId && !isListedSite(s.url, this.sites.blocked),
+      );
     if (!source || !isAllowedNavigationUrl(source.url)) return 'invalid';
     if (!this.capabilities.openSource) return 'unavailable';
     try {
@@ -1156,6 +1220,7 @@ export class ContextWorkspaceController {
     this.sessions.clear();
     this.recentMaps.clear();
     this.answers.clear();
+    this.branches.clear();
     this.summaries.clear();
     this.leftOut.clear();
     this.questions.clear();

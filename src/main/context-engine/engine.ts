@@ -184,6 +184,9 @@ export class ContextEngine implements ContextSearchEngineApi {
 
     return this.executeSearchFlow(requestId, tabId, {
       query: parentNode.subquery,
+      ...(validated.value.branch
+        ? { branch: { query: parentMap.query, label: parentNode.label } }
+        : {}),
       fresh: fresh === true,
       parentContext: {
         parentMapId: parentMap.id,
@@ -334,10 +337,12 @@ export class ContextEngine implements ContextSearchEngineApi {
     params: {
       query: string;
       fresh?: boolean;
+      branch?: { query: string; label: string };
       parentContext?: { parentMapId: Id; parentNodeId: Id };
     },
   ): Promise<Outcome<ContextMap>> {
-    const cacheKey = buildQueryCacheKey(params.query, params.parentContext);
+    const cacheKey =
+      (params.branch ? 'branch:' : '') + buildQueryCacheKey(params.query, params.parentContext);
     const cachedHit = params.fresh ? null : this.cache.get(cacheKey);
     if (cachedHit) {
       this.registerMap(cachedHit);
@@ -369,6 +374,7 @@ export class ContextEngine implements ContextSearchEngineApi {
 
     try {
       const found = await this.searchProviders.search(params.query, {
+        ...(params.branch ? { branch: params.branch } : {}),
         signal: controller.signal,
       });
       const results = this.arrange(found);

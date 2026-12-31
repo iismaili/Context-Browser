@@ -204,6 +204,9 @@ export function groupByTopic(
     const found = TOPICS.filter(
       (topic) => topic.title?.test(title) || topic.url?.test(`${host}${path}`),
     ).map((topic) => topic.label);
+    // An institution's announcements are not a separate news publisher.
+    if (found.includes('Kamu kaynakları') && found.includes('Haberler'))
+      found.splice(found.indexOf('Haberler'), 1);
     if (queryWords.length === 1 && isNamesake(host, queryWords)) found.push(namesake);
     return found;
   });

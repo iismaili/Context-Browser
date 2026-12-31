@@ -83,3 +83,13 @@ Ayrı Electron profili ve boş yanıt önbelleği, Qwen 2.5 7B. İlk 20 sonuç 1
 Alaka filtresi tek kelimelik aramada başlığında hem konu hem dalı taşıyan sayfaları ve adresi ile başlığı sorguyla eşleşen ana sayfaları korur. Dar sorgularda bu koruma uygulanmaz. Sayfaların aynı ada sahip farklı konuları ele alma ihtimali vardır.
 
 Canlı Electron denemesinde “bartın” sorgusu 1,40 saniyede ilk grafiği verdi. 10,84 saniyede filtreleme bitti. 20 sonuçtan 18 tanesi görünür kaldı. Haberler dalında altı farklı site korundu. Yayıncı listesi arama sağlayıcısına göre değişebilir. Tüm yerel yayıncıların bulunacağı garanti edilmez.
+
+### Dal araştırması
+
+Ana grafiği değiştirmeden dalın kendi kaynaklarını bulmak için mevcut türetilmiş arama isteğine isteğe bağlı bir `branch` bayrağı eklenir. Ana süreç sorgu ve etiketi kayıtlı haritadan alır. Arka plan işlemi ayrı önbellek kullanır ve geçmişe yazılmaz. Dal seçimi arama hizmetine konu ve dal adından üretilen sorgular gönderir.
+
+Bağlam grafiği her konuda en fazla üç farklı siteyi öne çıkarır. Sonuç grafiği tüm ilk sonuçları korur. Dala tıklanınca mevcut siteler hemen görünür. SearXNG, dalın adına göre iki veya üç paralel sorgu çalıştırır. Her isteğin süresi en fazla 3,5 saniyedir. Başarılı yanıtlar ilk sitelerle birleştirilir. Yeni arama en fazla 20 site getirir. Birleşim 20’yi aşarsa ikinci sayfa açılabilir. Adresler www öneki çıkarıldıktan sonra ana makine adına göre tekilleştirilir. Aynı yayıncının farklı alan adları ayrı sayılabilir. Sonuçlar açık harita için bellekte tutulur. Okunan yanıtlar varsa Yanıtlar düğmesiyle açılır.
+
+Canlı Electron denemesinde yeni profilde “bartın” araması 1,423 saniyede ilk bağlam grafiğini verdi. Haberler önizlemesinde üç site vardı. Dala tıkladıktan 29 ms sonra yedi site, 652 ms sonra 20 farklı site göründü. Yeniden açılması 40 ms sürdü. Bu süreler grafik verisinin gelmesini ölçer. Ana aramanın alaka kontrolü ve animasyonlar daha sonra bitebilir. Arama hizmetinin önbelleği sıfırlanmadı. Önceki denemede ilk grafik 5,949 saniye sürdü. Başlık ve alan adlarına göre 10 yerel yayın adayı görüldü. Diğer sonuçlar ulusal yayınları, haber derlemelerini ve bir dernek sayfasını da içerir. Yayıncı kimlikleri bağımsız doğrulanmadı.
+
+Ayrı bir Electron denemesinde 25 yapay site ile 20 + 5 sayfalama ve geri dönüş kontrol edildi. İzmir ve Konya birim testleri farklı konu, kısmi hata, tekrarlanan alan adı ve kamu duyurularını kapsar.

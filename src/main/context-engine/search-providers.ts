@@ -1,7 +1,13 @@
 import { siteOf } from '../../shared/site-preferences';
 import { TOPICS_WITHOUT_ANSWERS } from '../../shared/page-answers';
 import { groupByTopic, matchesBroadTopic } from './topics';
-import { foldTurkish, planQuery, rankByRelevance } from './query-relevance';
+import {
+  queryTerms,
+  mentionsQuery,
+  foldTurkish,
+  planQuery,
+  rankByRelevance,
+} from './query-relevance';
 import { createHash } from 'node:crypto';
 import {
   MAX_SEARCH_RESULTS,
@@ -21,6 +27,7 @@ const logger = createLogger('search-providers');
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
 export interface SearchQueryOptions {
+  branch?: { query: string; label: string };
   maxResults?: number;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -313,9 +320,31 @@ export class SearxngSearchProvider implements SearchProvider {
     }
 
     const maxResults = Math.min(MAX_SEARCH_RESULTS, options.maxResults ?? MAX_SEARCH_RESULTS);
-    const plan = planQuery(query);
+    const branch = options.branch;
+    const plan = planQuery(branch?.query ?? query);
+    const subject = plan.subject;
+    const name = subject
+      ? plan.queries[0]
+          ?.split(/\s+/)
+          .map((w) => w.split("'")[0])
+          .find((w) => w && foldTurkish(w) === plan.subject)
+      : null;
+    const scope = name ?? branch?.query ?? query;
+    const label = branch?.label.toLocaleLowerCase('tr') ?? '';
+    const stem = label.replace(/(lar|ler)$/u, '');
+    const queries = branch
+      ? [...new Set([label, stem, stem + ' siteleri'])].map((term) => scope + ' ' + term)
+      : plan.queries;
     const settled = await Promise.allSettled(
-      plan.queries.map((text) => this.fetchCandidates(baseUrl, text, options)),
+      queries.map((text) =>
+        this.fetchCandidates(
+          baseUrl,
+          text,
+          branch
+            ? { ...options, timeoutMs: Math.min(options.timeoutMs ?? this.defaultTimeoutMs, 3500) }
+            : options,
+        ),
+      ),
     );
     const lists = settled.flatMap((entry) => (entry.status === 'fulfilled' ? [entry.value] : []));
     const failed = settled.find((entry) => entry.status === 'rejected');
@@ -327,6 +356,34 @@ export class SearxngSearchProvider implements SearchProvider {
     const merged = Array.from({ length: longest }, (_, i) =>
       lists.flatMap((list) => list.slice(i, i + 1)),
     ).flat();
+    if (branch) {
+      const sites = new Map<string, Source>();
+      for (const item of merged) {
+        const page = sanitizeSourceCandidate(item, 'src_temp');
+        if (!page || !mentionsQuery(scope, [page])) continue;
+        const site = siteOf(page.url);
+        const category = groupByTopic(branch.query, [page], MAX_CONTEXT_NODES).groups[0]?.label;
+        if (
+          !site ||
+          !(
+            category === branch.label ||
+            (!category && matchesBroadTopic(scope, branch.label, page.title)) ||
+            (!category &&
+              (branch.label === 'Diğer sonuçlar' ||
+                (queryTerms(stem).length > 0 && mentionsQuery(stem, [page]))))
+          )
+        )
+          continue;
+        if (!sites.has(site) || new URL(page.url).pathname === '/') sites.set(site, page);
+      }
+      const priority = (s: Source) =>
+        Number(new URL(s.url).pathname === '/') * 2 +
+        Number(matchesBroadTopic(scope, branch.label, s.title));
+      return normalizeProviderResults(
+        [...sites.values()].sort((a, b) => priority(b) - priority(a)),
+        maxResults,
+      );
+    }
     const ranked = rankByRelevance(plan, merged);
     // Exact phrasing can crowd out the alternate wording. Preserve the combined
     // shortlist before applying lexical ranking to multi-query searches.
@@ -336,13 +393,7 @@ export class SearxngSearchProvider implements SearchProvider {
     if (!plan.subject && /^[\p{L}\p{N}]{3,}$/u.test(query.trim()) && sources.length >= 6) {
       return this.expandBroadTopic(baseUrl, query.trim(), sources, options);
     }
-    const subject = plan.subject;
-    if (!subject || sources.length < 6 || options.signal?.aborted) return sources;
-    const name = plan.queries[0]
-      ?.split(/\s+/)
-      .map((w) => w.split("'")[0])
-      .find((w) => w && foldTurkish(w) === subject);
-    if (!name) return sources;
+    if (!subject || !name || sources.length < 6 || options.signal?.aborted) return sources;
     // Only one follow-up, using the user's own subject and a built-in topic.
     const { groups, rest } = groupByTopic(query, sources, MAX_CONTEXT_NODES);
     const siteCount = (members: readonly number[]) =>
