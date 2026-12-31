@@ -133,6 +133,7 @@ export function createAnswersStatus(options: {
 /** Ask the local research engine for the names on one result page that answer the search. */
 export function createPageAnswers(options: {
   engine: Pick<ContextEngine, 'getMap'>;
+  verificationSites?: () => string[] | null;
   getOrigin: () => string | undefined;
   fetchImpl: FetchLike;
 }): (request: PageAnswersRequest, signal?: AbortSignal) => Promise<Outcome<PageAnswers>> {
@@ -146,17 +147,45 @@ export function createPageAnswers(options: {
       return failure('NOT_FOUND', 'Kaynak bulunamadı.');
 
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
+    const blocked = options.verificationSites?.();
+    const verifying = request.verifyIndex !== undefined;
+    const plan = planQuery(map.query);
+    const scope =
+      plan.queries[0]
+        ?.split(/\s+/)
+        .map((w) => w.split("'")[0])
+        .find((w) => w && foldTurkish(w) === plan.subject) ?? '';
+    if (verifying && !blocked) return failure('UNAVAILABLE', 'Yerel arama kapalı.');
+    const payload = pageRequest(map, node, source);
     try {
-      const response = await options.fetchImpl(new URL('/answers', origin), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: pageRequest(map, node, source),
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      });
+      const response = await options.fetchImpl(
+        new URL(verifying ? '/verify' : '/answers', origin),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: verifying
+            ? JSON.stringify({
+                page: JSON.parse(payload) as unknown,
+                index: request.verifyIndex,
+                scope,
+                blocked,
+              })
+            : payload,
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        },
+      );
       // The page itself could not be read; other pages of the topic still can.
       if (response.status === 422) return failure('NOT_FOUND', 'Sayfa okunamadı.');
       if (!response.ok) return failure('UNAVAILABLE', 'Araştırma motoru yanıt vermedi.');
       const answers = parsePageAnswers(await response.json());
+      if (
+        answers &&
+        !verifying &&
+        blocked &&
+        node.label !== REST_TOPIC &&
+        answers.source === 'page'
+      )
+        answers.canVerify = true;
       return answers
         ? { ok: true, data: answers }
         : failure('INTERNAL', 'Araştırma motoru geçersiz yanıt verdi.');

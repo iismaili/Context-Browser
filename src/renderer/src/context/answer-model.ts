@@ -4,6 +4,7 @@ import {
   isInformativeQuote,
   TOPICS_WITHOUT_ANSWERS,
   type PageAnswers,
+  type CandidateProof,
 } from '../../../shared/page-answers';
 import { isListedSite, siteOf } from '../../../shared/site-preferences';
 
@@ -20,10 +21,14 @@ export interface TopicAnswer {
   /** Pages naming this answer, in reading order. */
   sourceIds: string[];
   /** Full-page labels only. A loose spelling match alone cannot corroborate a name. */
+  candidateIndex?: number;
+  proof?: CandidateProof;
+  checked?: boolean;
   pageLabels?: Record<string, string>;
 }
 
 export interface TopicAnswers {
+  checking?: { done: number; total: number; label: string; errors: number } | undefined;
   status: 'reading' | 'paused' | 'done' | 'unavailable';
   /** Pages handled so far, including unreadable ones. */
   read: number;
@@ -132,6 +137,15 @@ export function supportingSites(map: ContextMap, answer: TopicAnswer): string[] 
     }
     hosts.push(host);
   }
+  if (answer.proof) {
+    const host = siteOf(answer.proof.url);
+    if (
+      host &&
+      !isListedSite(answer.proof.url, hosts) &&
+      !hosts.some((h) => h.endsWith('.' + host))
+    )
+      hosts.push(host);
+  }
   return hosts;
 }
 
@@ -144,7 +158,7 @@ export function mergeAnswers(
   map?: ContextMap,
 ): TopicAnswer[] {
   const merged = new Map(current.map((answer) => [answer.id, answer]));
-  for (const { label, quote } of page.answers) {
+  for (const [index, { label, quote }] of page.answers.entries()) {
     const id = answerIdentity(label, query);
     if (!id) continue;
     const known = merged.get(id);
@@ -155,6 +169,7 @@ export function mergeAnswers(
     if (!known)
       merged.set(id, {
         id,
+        ...(page.canVerify ? { candidateIndex: index } : {}),
         pageLabels,
         label,
         quote,
@@ -249,7 +264,13 @@ export function answersText(node: MapNode, state: TopicAnswers | null, map: Cont
   if (!state) return `${node.label} · ${node.description}`;
   const supported = state.answers.filter((a) => supportingSites(map, a).length > 1).length;
   const found = `${state.answers.length} cevap · ${supported} çok kaynaklı`;
-  const skipped = state.failed.length > 0 ? ` · ${state.failed.length} sayfa okunamadı` : '';
+  const skipped =
+    (state.failed.length > 0 ? ` · ${state.failed.length} sayfa okunamadı` : '') +
+    (state.checking?.errors ? ` · ${state.checking.errors} kontrol başarısız` : '');
+  if (state.checking && state.status === 'reading') {
+    const { done, total, label } = state.checking;
+    return `Doğrulanıyor · ${done}/${total} · ${label} · ${supported} eşleşme`;
+  }
   switch (state.status) {
     case 'reading':
       return `${node.label} · ${state.read ? 'Kaynaklar karşılaştırılıyor' : 'İlk cevap aranıyor'} (${state.read}/${state.total})… ${found}`;

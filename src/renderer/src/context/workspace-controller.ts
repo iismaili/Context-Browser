@@ -25,6 +25,7 @@ import {
   answersAsText,
   highlightAnswers,
   mergeAnswers,
+  supportingSites,
   type ReadAllState,
   type TopicAnswer,
   type TopicAnswers,
@@ -840,7 +841,20 @@ export class ContextWorkspaceController {
     const pages = answerPages(this.relevant(map), node, this.sites.blocked);
     const key = `${map.id}:${nodeId}`;
     const previous = this.answers.get(key);
-    if (pages.length === 0 || previous?.status === 'reading' || previous?.status === 'done') return;
+    const needsChecks =
+      workspace.selectedNodeId === nodeId &&
+      previous?.answers
+        .slice(0, 20)
+        .some(
+          (a) =>
+            a.candidateIndex !== undefined && !a.checked && supportingSites(map, a).length === 1,
+        );
+    if (
+      pages.length === 0 ||
+      previous?.status === 'reading' ||
+      (previous?.status === 'done' && !needsChecks)
+    )
+      return;
 
     const store = (next: TopicAnswers): void => {
       this.answers.delete(key);
@@ -896,6 +910,63 @@ export class ContextWorkspaceController {
       (id) => !pages.includes(id),
     );
     if (late.length === 0) {
+      // Only an explicitly opened branch initiates external candidate searches.
+      if (workspace.selectedNodeId === nodeId && this.isShowing(workspace, map)) {
+        const pending = state.answers
+          .slice(0, 20)
+          .filter(
+            (a) =>
+              a.candidateIndex !== undefined && !a.checked && supportingSites(map, a).length === 1,
+          );
+        const total = pending.length;
+        let done = 0,
+          errors = 0;
+        const active = new Set<string>();
+        const watching = () =>
+          !this.disposed && workspace.selectedNodeId === nodeId && this.isShowing(workspace, map);
+        const progress = () => {
+          state = { ...state, checking: { done, total, label: [...active][0] ?? '', errors } };
+          store(state);
+        };
+        const worker = async () => {
+          while (watching()) {
+            const item = pending.shift();
+            const sourceId = item?.sourceIds[0];
+            if (!item || !sourceId || item.candidateIndex === undefined) return;
+            active.add(item.label);
+            progress();
+            const reply = await read({
+              mapId: map.id,
+              nodeId,
+              sourceId,
+              verifyIndex: item.candidateIndex,
+            });
+            if (this.disposed || !this.answers.has(key)) return;
+            const proof = reply.ok ? reply.data.proof : undefined;
+            if (!reply.ok) errors++;
+            active.delete(item.label);
+            done++;
+            const answers = state.answers.map((a) =>
+              a.id !== item.id
+                ? a
+                : { ...a, checked: true, ...(proof && proof.label === a.label ? { proof } : {}) },
+            );
+            state = {
+              ...state,
+              answers: answers.sort(
+                (a, b) => supportingSites(map, b).length - supportingSites(map, a).length,
+              ),
+            };
+            progress();
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(total, 3) }, worker));
+        if (this.disposed || !this.answers.has(key)) return;
+        if (pending.length) {
+          store({ ...state, status: 'paused' });
+          return;
+        }
+      }
       store({ ...state, status: 'done' });
       return;
     }

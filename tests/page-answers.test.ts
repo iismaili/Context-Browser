@@ -407,6 +407,39 @@ describe('answers in the graph', () => {
     expect(supportingSites(map, near[0]!)).toHaveLength(1);
   });
 
+  it('checks stored candidates and adds a different site without accepting arbitrary URLs', async () => {
+    for (const verifyIndex of [-1, 24, 0.1, '1'])
+      expect(validatePageAnswersRequest({ ...request, verifyIndex }).ok).toBe(false);
+    expect(
+      validatePageAnswersRequest({ ...request, verifyIndex: 0, url: 'https://other.example' }).ok,
+    ).toBe(false);
+    const proof = {
+      label: 'Kent Müzesi',
+      url: 'https://museum.example/',
+      quote: 'Kent Müzesi ziyaretçi rehberi',
+    };
+    expect(
+      parsePageAnswers({ ...page(), proof: { ...proof, url: 'file:///etc/passwd' } }),
+    ).toBeNull();
+    const read = vi.fn((r: typeof request & { verifyIndex?: number }) =>
+      Promise.resolve<Outcome<PageAnswers>>({
+        ok: true,
+        data:
+          r.verifyIndex !== undefined
+            ? { ...page(), proof }
+            : r.sourceId === 'src_1'
+              ? { ...page('Kent Müzesi'), canVerify: true }
+              : page(),
+      }),
+    );
+    const controller = await open(read);
+    controller.selectNode(map.id, 'node_1');
+    await vi.waitFor(() => expect(controller.getState().answers?.status).toBe('done'));
+    expect(read).toHaveBeenLastCalledWith({ ...request, verifyIndex: 0 });
+    expect(controller.getState().answers?.checking?.done).toBe(1);
+    expect(supportingSites(map, controller.getState().answers!.answers[0]!)).toHaveLength(2);
+  });
+
   it('pauses when the user leaves and continues with the next page', async () => {
     const replies: ((value: Outcome<PageAnswers>) => void)[] = [];
     const read = vi.fn(() => new Promise<Outcome<PageAnswers>>((resolve) => replies.push(resolve)));

@@ -30,6 +30,7 @@ from urllib.request import urlopen
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 
 import autonomous
+import candidate_check
 import comparison
 import page_question
 import passages
@@ -194,6 +195,34 @@ def parse(raw):
     return data
 
 
+def parse_check(raw):
+    data=json.loads(raw)
+    if not isinstance(data,dict) or set(data)!={'page','index','scope','blocked'}:
+        raise ValueError('fields')
+    parse(json.dumps(data['page']))
+    if type(data['index']) is not int or not 0<=data['index']<MAX_ANSWERS:
+        raise ValueError('index')
+    if not isinstance(data['scope'],str) or len(data['scope'])>300:
+        raise ValueError('scope')
+    if not isinstance(data['blocked'],list) or len(data['blocked'])>200 or not all(
+            isinstance(h,str) and len(h)<=253 for h in data['blocked']):
+        raise ValueError('blocked')
+    return data
+
+
+PARSERS['/verify']=parse_check
+
+
+def verify_candidate(page,index,scope,blocked):
+    record=cached_answers(page)
+    if record['source']!='page' or index>=len(record['answers']):
+        raise ValueError('candidate')
+    def infer(*args):
+        with MODEL_LOCK:
+            return autonomous.ask(*args)
+    return candidate_check.verify(page,record['answers'][index],scope,blocked,infer)
+
+
 def model_ready():
     try:
         with urlopen(f'http://127.0.0.1:{MODEL_PORT}/api/tags',timeout=3) as response:
@@ -267,6 +296,9 @@ class Handler(BaseHTTPRequestHandler):
         if request is None:
             return self.reply(400,error='size')
         try:
+            if self.path=='/verify':
+                proof=verify_candidate(**request)
+                return self.reply(200,answers=[],points=[],source='page',proof=proof)
             if self.path=='/relevance':
                 with MODEL_LOCK:
                     off=relevance.off_topic(request['question'],request['results'])

@@ -464,7 +464,10 @@ export function mountMapView(
   let shownHighlights = '';
   function renderHighlights(items: readonly TopicAnswer[], visible: boolean): void {
     highlights.hidden = !visible || items.length === 0;
-    const key = JSON.stringify([openAnswer, items.map((item) => [item.id, item.sourceIds])]);
+    const key = JSON.stringify([
+      openAnswer,
+      items.map((item) => [item.id, item.sourceIds, item.proof?.url]),
+    ]);
     if (highlights.hidden || key === shownHighlights) return;
     shownHighlights = key;
     const focused = highlights.contains(document.activeElement) ? openAnswer : null;
@@ -517,6 +520,14 @@ export function mountMapView(
           return [page];
         }),
       );
+      if (picked.proof) {
+        const proof = el(
+          'div',
+          'cb-highlight-quote',
+          picked.proof.url + ' — “' + picked.proof.quote + '”',
+        );
+        pages.append(proof);
+      }
       highlights.append(pages);
     }
     if (focused) chipOf.get(focused)?.focus();
@@ -607,7 +618,22 @@ export function mountMapView(
   }
   function refresh(state: WorkspaceState) {
     // The graph is redrawn only when the opened topic or its answers change.
-    if (answersToShow(state) !== shownAnswers) {
+    const nextAnswers = answersToShow(state);
+    // A failed lookup changes progress only. Preserve zoom, position and keyboard focus.
+    if (
+      nextAnswers !== shownAnswers &&
+      !(
+        nextAnswers &&
+        shownAnswers &&
+        nextAnswers.length === shownAnswers.length &&
+        nextAnswers.every(
+          (a, i) =>
+            a.id === shownAnswers?.[i]?.id &&
+            a.proof === shownAnswers[i]?.proof &&
+            a.sourceIds === shownAnswers[i]?.sourceIds,
+        )
+      )
+    ) {
       mountGraph();
       return;
     }
@@ -646,6 +672,15 @@ export function mountMapView(
     );
     contextDetail.hidden = graphMode !== 'contexts' || !detail;
     contextDetail.textContent = detail;
+    const phase = state.answers?.checking;
+    contextDetail.dataset['phase'] = phase ? 'checking' : 'reading';
+    if (node && state.answers?.status === 'reading') {
+      const bar = document.createElement('progress');
+      bar.max = phase?.total ?? state.answers.total;
+      bar.value = phase?.done ?? state.answers.read;
+      bar.setAttribute('aria-label', phase ? 'Aday kontrolü' : 'Sayfa okuma');
+      contextDetail.prepend(bar);
+    }
     contextDetail.dataset['reading'] = String(
       node ? state.answers?.status === 'reading' : all?.running === true,
     );
@@ -713,7 +748,20 @@ export function mountMapView(
           });
       },
     });
+    const previousKeys = new Set(
+      [...graphHost.querySelectorAll('.cb-network-answer')].map((el) =>
+        el.getAttribute('data-key'),
+      ),
+    );
     graphHost.replaceChildren(network.element);
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      let delay = 0;
+      for (const item of graphHost.querySelectorAll('.cb-network-answer')) {
+        if (previousKeys.has(item.getAttribute('data-key'))) continue;
+        item.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, delay, fill: 'backwards' });
+        delay += 35;
+      }
+    }
     refresh(state);
   }
   resultMode.addEventListener('click', () => {

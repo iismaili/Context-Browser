@@ -55,3 +55,23 @@ Karşılaştırma, dal için okunmuş sayfalardan modelin kabul ettiği adlarla 
 SearXNG, Qwen 2.5 7B, ayrı Electron profili ve boş cevap önbelleği ile “Bartın'da ne yenir?” arandı. İlk 20 sonuç 1,83 sn, sekiz dal 1,90 sn, genel ayıklama sonrası gözlem 14,66 sn sürdü. Ayıklama tamamlandıktan sonra restoran dalına tıklandı. İlk dört ad 9,36 sn içinde göründü. Altı sayfanın değerlendirmesi 35,18 sn sürdü. nelerimeshur.com dört, menuburada.com on ad üretti. İki sitede birden eşleşen ad bulunmadı. Önceki 34,96 sn ölçümü ayrı bir canlı koşudur. İlk cevabın önceki süresi kaydedilmedi.
 
 Kontrollü testte ilk sayfanın cevabı diğer sayfa beklenirken görüldü. İkinci site aynı adı verince eşleşme sayısı ve sıralama değişti. Özetler, alt alan adları, uzun kopya alıntılar ve benzer yazımlar ayrıca sınandı.
+
+## Aday bazlı otonom doğrulama
+
+Önceki karşılaştırma sadece ilk altı sayfada çıkarılan adları görebiliyordu. Seçilen konunun ilk 20 adından tek siteye dayananlar artık ayrı araştırılabiliyor. [GPT Researcher](https://github.com/assafelovic/gpt-researcher) paralel görevleri, [STORM](https://github.com/stanford-oval/storm) takip sorularını değerlendirmek için incelendi. Bu projelerden kod veya bağımlılık alınmadı.
+
+### Sözleşme ve sınırlar
+
+- Mevcut cevap isteğine isteğe bağlı aday sırası eklendi. Arayüz araştırılacak adresi veya arama metnini belirlemez. Ana süreç harita, düğüm ve kaynak üyeliğini kontrol eder. Yerel cevap servisi /verify için adayı sayfanın kayıtlı cevaplarından bulur. Eski istek biçimi çalışır.
+- Otomatik ek sorgular 127.0.0.1 üzerinde 8888 portundaki SearXNG için etkin. Adayın adı ile sorgu kapsamı arama motorlarına gidebilir. Alıntılar yerel modelde işlenir. En fazla üç eşzamanlı aday ve aday başına en çok üç farklı ek yayıncı denenir. Engellenen adresler ve ilk yayıncı yönlendirmelerde de elenir. Yayıncı karşılaştırması alan adı parçalarını kullanan bir kestirimdir.
+- Adın ikinci sayfada bulunması, tür ve kapsamın modelce desteklenmesi ve açık çelişki görülmemesi aranır. Eşleşme aynı şubeyi, hizmet durumunu veya işletmenin faal olduğunu kanıtlamaz. Eşleşme bulunamaması yanlışlık anlamına gelmez.
+- Okuma ve doğrulama ilerlemesi ayrı gösterilir. Yeni düğümler kısa süre içinde belirir. Azaltılmış hareket tercihi bu efekti kapatır. Kontrol sonucunu görmek için üstteki isimlere tıklanabilir.
+
+### Canlı Bartın ölçümü
+
+Ayrı Electron profili ve boş yanıt önbelleği, Qwen 2.5 7B. İlk 20 sonuç 1,83 sn, altı dal 1,91 sn, ayıklama sonrası gözlem 10,14 sn. Bundan sonra restoran dalı açıldı. Dal tıklamasından itibaren ilk dört ad 8,36 sn, on adayın kontrolüne geçiş 33,15 sn, ilk eşleşme 37,86 sn, tamamlanma 54,45 sn. İlerleme örneklemesi yaklaşık yarım saniye aralıklı. Önceki denemelerdeki arama havuzu farklıydı. Bu koşu genel bir doğruluk veya performans ölçütü değildir.
+
+- Günbatımı Balık Restoran — [Nerdeyiyelim](https://nerdeyiyelim.com/m/R3rqpOPZzx1VIYMChqjO)
+- Türkan Hanımın Yeri — [İlçemde](https://ilcemde.com/kafe/bartin/amasra/turkan-hanimin-yeri/)
+- Pizza House Bartın — [Yemekle](https://www.yemekle.com/en/bartin/kopru/restoran/pizza-house-bartin-kemer-kopru-bartin)
+- Ece Cafeterya — [Restaurant Guru](https://restaurantguru.com/Ece-Cafeterya-Bartin)

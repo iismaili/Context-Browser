@@ -81,3 +81,4 @@ Ayrıntı: [R08-UNIFIED-TOOLBAR.md](R08-UNIFIED-TOOLBAR.md).
 - [x] Çift sorguyu koruyan sıralama, URL tekilleştirme, TF-IDF bağlantıları ve canlı Bartın denemesi [raporlandı](../../docs/PR13-TEST.md).
 - [x] Dalın beklediği türle uyuşmayan sayfa yanıtlarını ve kaynak çeşitliliğini ayrıca değerlendir.
 - [x] Dal okunurken siteler arası ad eşleşmelerini ve ilerlemeyi göster. İlk cevap ve tamamlanma sürelerini [kaydet](../../docs/PR13-TEST.md).
+- [x] Aday bazlı yerel ek arama, ikinci kaynak kanıtı, hareket tercihlerine duyarlı düğüm geçişi ve ilerleme göstergesi [denendi](../../docs/PR13-TEST.md).

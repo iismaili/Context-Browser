@@ -129,7 +129,15 @@ export function createContextRuntime(userDataPath: string, env = process.env): C
     engine,
     history,
     notebook,
-    answers: createPageAnswers({ engine, getOrigin, fetchImpl }),
+    answers: createPageAnswers({
+      engine,
+      getOrigin,
+      fetchImpl,
+      verificationSites: () =>
+        configuredSearxngOrigin(env['CONTEXT_BROWSER_SEARXNG_ORIGIN']) === 'http://127.0.0.1:8888'
+          ? sites.get().blocked
+          : null,
+    }),
     forgetAnswers: createAnswerEraser({ getOrigin, fetchImpl }),
     answersStatus: createAnswersStatus({ getOrigin, fetchImpl }),
     summary: createSummary({ engine, getOrigin, fetchImpl }),

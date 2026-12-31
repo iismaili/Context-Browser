@@ -1,3 +1,4 @@
+import { isAllowedNavigationUrl } from '../main/browser/url';
 import {
   cleanPlainText,
   ENTITY_ID_PATTERN,
@@ -11,6 +12,7 @@ export interface PageAnswersRequest {
   mapId: Id;
   nodeId: Id;
   sourceId: Id;
+  verifyIndex?: number;
 }
 
 export interface PageAnswer {
@@ -19,7 +21,14 @@ export interface PageAnswer {
   quote: string;
 }
 
+export interface CandidateProof {
+  label: string;
+  url: string;
+  quote: string;
+}
 export interface PageAnswers {
+  canVerify?: boolean;
+  proof?: CandidateProof;
   answers: PageAnswer[];
   /** Sentences of the page that answer the question itself, such as a definition or a reason. */
   points: string[];
@@ -44,11 +53,21 @@ export const TOPICS_WITHOUT_ANSWERS: ReadonlySet<string> = new Set([
 export function validatePageAnswersRequest(payload: unknown): ValidationResult<PageAnswersRequest> {
   const invalid = { ok: false, message: 'Geçersiz cevap isteği.' } as const;
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return invalid;
-  const { mapId, nodeId, sourceId, ...rest } = payload as Record<string, unknown>;
+  const { mapId, nodeId, sourceId, verifyIndex, ...rest } = payload as Record<string, unknown>;
   const isId = (value: unknown): value is string =>
     typeof value === 'string' && ENTITY_ID_PATTERN.test(value);
   if (Object.keys(rest).length > 0 || !isId(mapId) || !isId(nodeId) || !isId(sourceId))
     return invalid;
+  if (verifyIndex !== undefined) {
+    if (
+      typeof verifyIndex !== 'number' ||
+      !Number.isInteger(verifyIndex) ||
+      verifyIndex < 0 ||
+      verifyIndex >= MAX_PAGE_ANSWERS
+    )
+      return invalid;
+    return { ok: true, value: { mapId, nodeId, sourceId, verifyIndex } };
+  }
   return { ok: true, value: { mapId, nodeId, sourceId } };
 }
 
@@ -69,7 +88,19 @@ export function parsePageAnswers(value: unknown): PageAnswers | null {
     .slice(0, MAX_PAGE_POINTS)
     .map((item: unknown) => cleanPlainText(item, MAX_SOURCE_TITLE_LENGTH))
     .filter((text) => text.length > 0);
-  return { answers: clean, points: sentences, source };
+  const result: PageAnswers = { answers: clean, points: sentences, source };
+  const { canVerify, proof } = value as Record<string, unknown>;
+  if (canVerify === true && source === 'page') result.canVerify = true;
+  if (proof != null) {
+    if (typeof proof !== 'object') return null;
+    const raw = proof as Record<string, unknown>;
+    const label = cleanPlainText(raw['label'], MAX_ANSWER_LABEL_LENGTH);
+    const quote = cleanPlainText(raw['quote'], 900);
+    const url = raw['url'];
+    if (!label || !quote || typeof url !== 'string' || !isAllowedNavigationUrl(url)) return null;
+    result.proof = { label, quote, url };
+  }
+  return result;
 }
 
 /** Whether topics can be read now: "off" is not set up, "no-model" lacks the local model. */

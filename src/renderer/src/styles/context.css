@@ -2448,3 +2448,31 @@
   justify-content: space-between;
   gap: 12px;
 }
+.cb-graph-context-detail progress {
+  width: min(22vw, 180px);
+  height: 8px;
+  margin-right: 12px;
+  accent-color: var(--cb-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cb-graph-context-detail[data-reading='true']::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    background: currentColor;
+    border-radius: 50%;
+    animation: cb-working 1.2s ease-in-out infinite alternate;
+  }
+  @keyframes cb-working {
+    from {
+      opacity: 0.35;
+      transform: scale(0.7);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1.2);
+    }
+  }
+}
