@@ -688,6 +688,13 @@
   fill: var(--cb-muted);
   font-size: 10px;
 }
+.cb-network-branch .cb-network-source-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+.cb-network-branch .cb-network-source-domain {
+  font-size: 11px;
+}
 .cb-network-answer .cb-network-source-title {
   font-size: 14px;
   font-weight: 600;

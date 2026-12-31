@@ -784,7 +784,7 @@ export function mountMapView(
     network.update({
       nodeIds: new Set(contexts.map((n) => n.id)),
       sourceIds: new Set(visible.map((s) => s.id)),
-      selectedNodeId: expanded ? null : state.selectedNodeId,
+      selectedNodeId: state.selectedNodeId,
       selectedSourceId,
     });
   }
@@ -813,11 +813,8 @@ export function mountMapView(
       more.hidden = results.length <= 20;
       if (more.hidden) second = false;
       more.textContent = second ? '← İlk 20' : 'Diğer ' + (results.length - 20) + ' →';
-      graph = {
-        ...map,
-        query: map.query + ' · ' + node.label,
-        results: second ? results.slice(20) : results.slice(0, 20),
-      };
+      const page = second ? results.slice(20) : results.slice(0, 20);
+      graph = { ...map, results: page, nodes: [{ ...node, resultIds: page.map((s) => s.id) }] };
     } else if (!node && overviewKey && !state.sourceFilter) {
       const hidden = new Set(state.leftOut?.pages.map((p) => p.id));
       graph = {
@@ -840,10 +837,10 @@ export function mountMapView(
       };
     }
     network = mountNetwork(graph, {
-      ...(node && shownAnswers && (!shownBranch || useAnswers)
-        ? { focus: { node, answers: shownAnswers } }
+      ...(node && (shownAnswers || shownBranch)
+        ? { focus: { node, answers: shownBranch && !useAnswers ? null : shownAnswers } }
         : {}),
-      resultsOnly: graphMode === 'results' || !!(shownBranch && !useAnswers),
+      resultsOnly: graphMode === 'results',
       large: {
         isOn: () => host.dataset['large'] === 'true',
         toggle: () => setLarge(host.dataset['large'] !== 'true'),

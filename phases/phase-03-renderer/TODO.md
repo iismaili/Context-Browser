@@ -85,3 +85,4 @@ Ayrıntı: [R08-UNIFIED-TOOLBAR.md](R08-UNIFIED-TOOLBAR.md).
 - [x] Kaynak ayıklama, okuma ve aday kontrolü için grafikte canlı durum şeridi, hareketli bağlantılar ve aktif düğüm halkası. Büyütülmüş görünüm ve azaltılmış hareket Electron'da kontrol edildi.
 - [x] Tek kelimelik aramalarda tekrar eden siteleri çeşitlendir ve eşleşen konu sayfalarını koru. Haberler dalı canlı denemesi [raporlandı](../../docs/PR13-TEST.md).
 - [x] Dal önizlemesi, seçimle bağımsız arama, site sayfalaması ve küçük etkinlik göstergesi [denendi](../../docs/PR13-TEST.md).
+- [x] Bağlam dalı açıldığında ana sorgu, seçilen düğüm ve yeni bulunan siteleri aynı grafik düzeninde göster.

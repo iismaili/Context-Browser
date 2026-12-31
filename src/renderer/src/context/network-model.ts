@@ -115,14 +115,14 @@ export function buildNetwork(map: ContextMap): NetworkModel {
 
 export const answerKey = (id: string) => `answer:${id}`;
 
-/** One context opened up: its answers around it, with the query as the way back. */
+/** A focused context. Null answers show the current page of sites with the query as the way back. */
 export function buildAnswerNetwork(
   map: ContextMap,
   node: MapNode,
-  answers: readonly TopicAnswer[],
+  answers: readonly TopicAnswer[] | null,
 ): NetworkModel {
   const key = contextKey(node.id);
-  const shown = answers.slice(0, MAX_SHOWN_ANSWERS);
+  const shown = answers?.slice(0, MAX_SHOWN_ANSWERS) ?? map.results;
   const vertices: NetworkVertex[] = [
     { key: ROOT_KEY, id: null, kind: 'query', label: map.query, x: center.x, y: 62, radius: 20 },
     { key, id: node.id, kind: 'context', label: node.label, ...center, radius: 26 },
@@ -130,22 +130,29 @@ export function buildAnswerNetwork(
   const edges: NetworkEdge[] = [{ from: ROOT_KEY, to: key, kind: 'query' }];
   const perSide = Math.ceil(shown.length / 2);
   const row = Math.min(MAX_ROW, (NETWORK_HEIGHT - 2 * VERTICAL_MARGIN) / Math.max(perSide, 1));
-  for (const [index, answer] of shown.entries()) {
-    // Alternate sides so the best supported answers share the top rows.
+  for (const [index, item] of shown.entries()) {
+    // Keep ranked sites or answers in left-right pairs.
     const direction = index % 2 === 0 ? 1 : -1;
     const count = direction === 1 ? perSide : shown.length - perSide;
-    const sites = supportingSites(map, answer);
+    const site = 'title' in item;
+    const leaf = site ? sourceKey(item.id) : answerKey(item.id);
+    const sites = site ? [] : supportingSites(map, item);
     vertices.push({
-      key: answerKey(answer.id),
-      id: answer.id,
-      kind: 'answer',
-      label: answer.label,
-      detail: sites.length > 1 ? `${sites.length} sitede eşleşti` : (sites[0] ?? 'Arama özeti'),
+      key: leaf,
+      id: item.id,
+      kind: site ? 'source' : 'answer',
+      label: site ? item.title : item.label,
+      ...(!site
+        ? {
+            detail:
+              sites.length > 1 ? `${sites.length} sitede eşleşti` : (sites[0] ?? 'Arama özeti'),
+          }
+        : {}),
       x: rounded(center.x + direction * ANSWER_OFFSET),
       y: rounded(center.y + (Math.floor(index / 2) - (count - 1) / 2) * row),
       radius: sites.length > 1 ? 8.5 : 6,
     });
-    edges.push({ from: key, to: answerKey(answer.id), kind: 'source' });
+    edges.push({ from: key, to: leaf, kind: 'source' });
   }
   return { vertices, edges };
 }
