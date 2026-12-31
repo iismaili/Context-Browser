@@ -28,6 +28,7 @@ def off_topic(question,results,infer=ask):
                    'hayır: başka bir yeri, kişiyi, nesneyi veya olayı anlatıyor ya da aranan bilgiyle ilgisi yok. '
                    'Aynı türden başka bir şey de hayırdır: soru bir şehrin yemeklerini soruyorsa başka şehrin yemekleri, '
                    'bir lekeyi soruyorsa başka leke hayırdır. Haber, mağaza veya tanıtım sayfası aranan bilgiyi vermiyorsa hayırdır. '
+                   'Aynı kapsamda soruya doğrudan yardımcı olan bir alt konu veya hizmet listesi de genel sayılır. '
                    'Sayfanın dili önemli değildir.',
                    dict(soru=question,sonuclar={k:shown(r) for k,r in zip(keys,part)}),
                    dict(type='object',required=keys,properties={k:dict(type='string',enum=VERDICTS) for k in keys}))

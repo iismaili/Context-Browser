@@ -118,3 +118,35 @@ describe('results about another subject', () => {
     expect(controller.getState().readAll?.done).toBe(controller.getState().readAll?.total);
   });
 });
+
+it('retains the same subject and branch only with two distinct root references', async () => {
+  const results = [
+    "İzmir'de ne var? Müzeler",
+    "İzmir'de ne var? Gezilecek müzeler",
+    'İzmir müzeleri',
+    'Ankara müzeleri',
+    'İzmir parkları',
+  ].map((title, i) => ({ ...source('s' + i), title }));
+  const shown = {
+    ...map,
+    query: "İzmir'de ne var?",
+    results,
+    nodes: [
+      {
+        id: 'n1',
+        label: 'Müzeler',
+        description: '',
+        subquery: 'q',
+        resultIds: results.map((s) => s.id),
+      },
+    ],
+  };
+  const judge = createRelevance({
+    engine: { getMap: () => Promise.resolve(shown) },
+    getOrigin: () => 'http://127.0.0.1:8767',
+    fetchImpl: () => Promise.resolve(Response.json({ off: [2, 3, 4] })),
+  });
+  expect(await judge({ mapId: map.id })).toEqual({ ok: true, data: { off: ['s3', 's4'] } });
+  results[1]!.url = results[0]!.url + 'other';
+  expect(await judge({ mapId: map.id })).toEqual({ ok: true, data: { off: ['s2', 's3', 's4'] } });
+});

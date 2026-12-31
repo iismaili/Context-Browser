@@ -120,7 +120,7 @@ def in_scope(name,batch,scope):
                any(mentions(x,text) for text in near) for x in scope)
 
 
-def judge_batches(question,batches,size=12):
+def judge_batches(question,batches,size=12,*,topic=''):
     """Decide per candidate, so one wrong item cannot discard a whole page."""
     for b in batches:
         labels=list(dict.fromkeys(b['labels']))
@@ -137,7 +137,21 @@ def judge_batches(question,batches,size=12):
             schema=dict(type='object',required=keys,properties={
                 k:dict(type='string',enum=list(REASONS)) for k in keys})
             data={k:dict(ad=name,**candidate_context(name,b['blocks'])) for k,name in zip(keys,part)}
-            result=ask('Her adayı diğerlerinden bağımsız sınıflandır. '
+            if topic:
+                # Assign a type before deciding membership. A list heading alone
+                # does not establish what each item in a mixed list represents.
+                schema=dict(type='object',required=keys,properties={
+                    k:dict(type='string',enum=['evet','hayır','belirsiz']) for k in keys})
+                typed=ask('Soruya göre dalın istediği belirli türü düşün. Her ad için ayrı karar ver. '
+                          'Adın kendisi veya yanındaki cümle o türün belirli bir örneği olduğunu '
+                          'açıkça gösteriyorsa evet. Yalnızca ilişkili veya başka tür ise hayır. '
+                          'Adından ya da cümlesinden türü anlaşılmıyorsa belirsiz. '
+                          'Bir listede bulunmak tek başına kanıt değildir.',
+                          dict(soru=question,dal=topic,adaylar={k:dict(ad=v['ad'],alıntı=v['metin'])
+                                                             for k,v in data.items()}),schema)
+                result={k:{'evet':'uygun','hayır':'yanlış tür'}.get(v,'belirsiz') for k,v in typed.items() if isinstance(v,str)}
+            else:
+                result=ask('Her adayı diğerlerinden bağımsız sınıflandır. '
                        'uygun: sorunun istediği türden, adı belli bir yanıt. '
                        'yanlış tür: istenen türden değil. '
                        'başka yer veya konu: metin, adayın sorudaki yer veya konu dışında '

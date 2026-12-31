@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ContextEngine, FetchLike } from '../context-engine';
-import { planQuery } from '../context-engine/query-relevance';
+import { foldTurkish, planQuery } from '../context-engine/query-relevance';
 import type { ContextMap, FailureCode, Outcome, Source } from '../../shared/context-contracts';
 import {
   parseEngineComparison,
@@ -200,6 +200,38 @@ export function createSummary(options: {
   };
 }
 
+/** A page about a narrower, corroborated branch can lack the root question's wording. */
+function retainSupportedBranches(map: ContextMap, verdict: RelevanceVerdict): RelevanceVerdict {
+  const plan = planQuery(map.query);
+  if (!plan.subject) return verdict;
+  const subject = plan.subject;
+  const phrase = foldTurkish(askedQuestion(map))
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+  const off = new Set(verdict.off);
+  for (const node of map.nodes) {
+    if (node.label === REST_TOPIC) continue;
+    const members = map.results.filter((s) => node.resultIds.includes(s.id));
+    const anchors = members.filter((s) =>
+      foldTurkish(s.title)
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .includes(phrase),
+    );
+    if (
+      !anchors.some((s) => !off.has(s.id)) ||
+      new Set(anchors.map((s) => new URL(s.url).hostname.replace(/^www\./, ''))).size < 2
+    )
+      continue;
+    const stem = foldTurkish(node.label).split(' ')[0]?.slice(0, 6);
+    if (!stem || stem.length < 5) continue;
+    for (const member of members) {
+      const words = foldTurkish(member.title).split(/[^\p{L}\p{N}]+/u);
+      if (words.includes(subject) && words.some((w) => w.startsWith(stem))) off.delete(member.id);
+    }
+  }
+  return { off: [...off] };
+}
+
 /** Ask the local models which results are about another subject. No page is opened for this. */
 export function createRelevance(options: {
   engine: Pick<ContextEngine, 'getMap'>;
@@ -233,7 +265,7 @@ export function createRelevance(options: {
         judged.map(({ id }) => id),
       );
       return verdict
-        ? { ok: true, data: verdict }
+        ? { ok: true, data: retainSupportedBranches(map, verdict) }
         : failure('INTERNAL', 'Araştırma motoru geçersiz yanıt verdi.');
     } catch {
       return timeout.aborted

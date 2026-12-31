@@ -1,7 +1,11 @@
-import { planQuery, rankByRelevance } from './query-relevance';
+import { siteOf } from '../../shared/site-preferences';
+import { TOPICS_WITHOUT_ANSWERS } from '../../shared/page-answers';
+import { groupByTopic } from './topics';
+import { foldTurkish, planQuery, rankByRelevance } from './query-relevance';
 import { createHash } from 'node:crypto';
 import {
   MAX_SEARCH_RESULTS,
+  MAX_CONTEXT_NODES,
   sanitizeSourceCandidate,
   type ConnectionStatus,
   type FailureCode,
@@ -328,7 +332,80 @@ export class SearxngSearchProvider implements SearchProvider {
     // shortlist before applying lexical ranking to multi-query searches.
     const candidates =
       plan.queries.length > 1 ? normalizeProviderResults(ranked, MAX_SEARCH_RESULTS) : ranked;
-    return normalizeProviderResults(candidates, maxResults, query);
+    const sources = normalizeProviderResults(candidates, maxResults, query);
+    const subject = plan.subject;
+    if (!subject || sources.length < 6 || options.signal?.aborted) return sources;
+    const name = plan.queries[0]
+      ?.split(/\s+/)
+      .map((w) => w.split("'")[0])
+      .find((w) => w && foldTurkish(w) === subject);
+    if (!name) return sources;
+    // Only one follow-up, using the user's own subject and a built-in topic.
+    const { groups, rest } = groupByTopic(query, sources, MAX_CONTEXT_NODES);
+    const siteCount = (members: readonly number[]) =>
+      new Set(members.map((i) => siteOf(sources[i]?.url ?? ''))).size;
+    // Focus the single follow-up on the least diverse eligible branch.
+    for (const group of [...groups].sort((a, b) => siteCount(a.members) - siteCount(b.members))) {
+      if (TOPICS_WITHOUT_ANSWERS.has(group.label) || group.label.endsWith(' siteleri')) continue;
+      const hosts = new Set<string>();
+      const repeated = group.members.filter((i) => {
+        const host = siteOf(sources[i]?.url ?? '');
+        if (hosts.has(host)) return true;
+        hosts.add(host);
+        return false;
+      });
+      // A second page from a publisher already covering another branch
+      // also reduces independent coverage, even if its URL is unique.
+      const shared = sources.some((s, i) => !group.members.includes(i) && hosts.has(siteOf(s.url)));
+      if (hosts.size >= 5 || (!repeated.length && (!shared || hosts.size < 3 || rest.length < 2)))
+        continue;
+      const slots = [...repeated.reverse(), ...rest.slice(1).reverse()].slice(
+        0,
+        Math.min(3, 6 - hosts.size),
+      );
+      const followup = name + ' ' + group.label.split(' ve ')[0]?.toLocaleLowerCase('tr');
+      let extra: RawProviderResultItem[];
+      try {
+        extra = await this.fetchCandidates(baseUrl, followup, {
+          ...options,
+          timeoutMs: Math.min(3500, options.timeoutMs ?? this.defaultTimeoutMs),
+        });
+      } catch (error) {
+        if (options.signal?.aborted) throw error;
+        return sources;
+      }
+      const existing = new Set(sources.map((s) => siteOf(s.url)));
+      // Prefer pages whose excerpt confirms the same topic as their title.
+      const stem = foldTurkish(group.label).split(' ')[0]?.slice(0, 5) ?? '';
+      const confirmed = (s: Source) =>
+        Number(stem.length >= 4 && foldTurkish(s.title).split(stem).length > 2) +
+        Number(
+          groupByTopic(query, [{ title: s.snippet, url: '' }], MAX_CONTEXT_NODES).groups[0]
+            ?.label === group.label,
+        );
+      const optionsByTopic = normalizeProviderResults(extra, MAX_SEARCH_RESULTS, followup).sort(
+        (a, b) => confirmed(b) - confirmed(a),
+      );
+      for (const candidate of optionsByTopic) {
+        const host = siteOf(candidate.url);
+        if (
+          !host ||
+          existing.has(host) ||
+          !foldTurkish(candidate.title)
+            .split(/[^\p{L}\p{N}]+/u)
+            .includes(subject)
+        )
+          continue;
+        if (groupByTopic(query, [candidate], MAX_CONTEXT_NODES).groups[0]?.label !== group.label)
+          continue;
+        const slot = slots.shift();
+        if (slot === undefined) break;
+        sources[slot] = candidate;
+        existing.add(host);
+      }
+      return normalizeProviderResults(sources, maxResults);
+    }
+    return sources;
   }
 
   private async fetchCandidates(

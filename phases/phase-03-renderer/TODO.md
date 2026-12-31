@@ -79,4 +79,4 @@ Ayrıntı: [R08-UNIFIED-TOOLBAR.md](R08-UNIFIED-TOOLBAR.md).
 
 ## PR #13 seçici deneme
 - [x] Çift sorguyu koruyan sıralama, URL tekilleştirme, TF-IDF bağlantıları ve canlı Bartın denemesi [raporlandı](../../docs/PR13-TEST.md).
-- [ ] Dalın beklediği türle uyuşmayan sayfa yanıtlarını ve kaynak çeşitliliğini ayrıca değerlendir.
+- [x] Dalın beklediği türle uyuşmayan sayfa yanıtlarını ve kaynak çeşitliliğini ayrıca değerlendir.

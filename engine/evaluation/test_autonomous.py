@@ -9,6 +9,18 @@ from autonomous import grounded, followup, focus_rows, research, finish, judge_b
 
 
 class AutonomousTest(unittest.TestCase):
+    @patch('autonomous.ask',return_value={'0':'evet','1':'hayır','2':'belirsiz'})
+    def test_branch_requires_positive_type_evidence(self,model):
+        batch=dict(url='https://a.org',labels=['Mars','Ay','X','Y'],
+                   blocks=[dict(title='Gezegenler',text='Mars, Ay, X ve Y')])
+        judge_batches('Güneş sistemi',[batch],topic='Gezegenler')
+        self.assertEqual(batch['labels'],['Mars'])
+        self.assertEqual(batch['uncertain'],['X','Y'])
+        data=model.call_args.args[1]
+        self.assertEqual(data['dal'],'Gezegenler')
+        self.assertEqual(data['adaylar']['1'],dict(ad='Ay',alıntı='Mars, Ay, X ve Y'))
+
+
     def test_unsafe_destinations(self):
         for url in ['http://127.0.0.1/', 'http://169.254.169.254/', 'https://10.1.1.1',
                     'file:///tmp/x', 'http://a@host', 'https://host:8888',

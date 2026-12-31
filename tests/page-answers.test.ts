@@ -381,3 +381,20 @@ describe('answers in the graph', () => {
     expect(controller.getState().answers?.answers).toHaveLength(2);
   });
 });
+
+it('reads distinct sites before repeats without reviving blocked sources', () => {
+  const results = ['www.a', 'a', 'b', 'c', 'd', 'e', 'f', 'g'].map((name, i) => ({
+    ...source('s' + i),
+    url: 'https://' + name + '.example/' + i,
+  }));
+  const node = { ...map.nodes[0]!, resultIds: results.map((s) => s.id) };
+  expect(answerPages({ ...map, results }, node, ['c.example'])).toEqual([
+    's0',
+    's2',
+    's4',
+    's5',
+    's6',
+    's7',
+  ]);
+  expect(answerPages({ ...map, results: results.slice(0, 3) }, node)).toEqual(['s0', 's2', 's1']);
+});

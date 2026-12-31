@@ -29,3 +29,17 @@ Ayrı canlı Electron koşusunda ilk sonuçlar 1,37 sn, grafik 1,43 sn, ayıklam
 - npm run release:check — 306 test, tip, lint, biçim, derleme ve paket içeriği kontrolü geçti.
 - CONTEXT_BROWSER_QA_HEADLESS=1 CONTEXT_BROWSER_SERVICES=off npm run test:electron — yerel arayüz ve entegrasyon geçti.
 - Node 24 ile npm run test:search-quality — 19 test geçti. Sentetik köprü örneği, uygulamanın belge olarak sınıflandırdığı /doc/ yerine nötr /p/ yolunu kullanıyor. Canlı ölçüm aracı mevcut 8888 portuna uyarlandı.
+
+## Dal yanıtları ve yayıncı çeşitliliği
+
+0739510 sürümünde konu, modelin sorusuna parantez içinde ekleniyordu. Bir listedeki ilişkisiz adlar ve kısa arama özetleri cevap olabiliyordu. Yeni akışta özgün soru ve dal ayrı verilir. Yer kapsamı kontrolünden geçen adayların her biri kendi adı ve alıntısıyla değerlendirilir. Modelin açıkça onaylamadığı adlar ve sayfada bulunmayan adlar elenir. Belirli bir dalda arama özeti tek başına isim üretmez. Bu tercih erişilemeyen sayfalardaki geçerli isimleri de dışarıda bırakabilir. Önbellek anahtarı yenilendi. Sayfa silme eski ve yeni sürümü kapsar.
+
+SearXNG, özel adı ayrıştırabildiğinde ve yayıncı tekrarları bulunduğunda en fazla bir ek arama yapabilir. Arama terimleri kullanıcının yazdığı ad ve mevcut dal başlığından gelir. Sayfa metinleri gönderilmez. Ek isteğin süresi en fazla 3,5 saniyedir. Başarısızlık halinde ilk liste korunur. Yeni adaylar aynı konuya ait olmalı ve başlıkta aranan adı taşımalıdır. En fazla üç sonuç değişir. Farklı siteler okuma sırasında önce gelir. Farklı alan adları bağımsız doğrulama garantisi vermez.
+
+Deneme başlatıcısı kurulu tarayıcının arama ve model servislerini kullanır. Yeni cevap motorunu 18767 portunda, kendi geçici önbelleğiyle başlatır ve çıkışta kapatır. Kurulu tarayıcıya, IPC sözleşmesine ve profil verilerine değişiklik uygulanmadı.
+
+Genel alaka filtresinin dar başlıkları kaybetmesini önlemek için aynı daldaki iki farklı sitede soru başlıkta geçiyorsa ve en az biri ilgili sayıldıysa, aranan adı ve dalın ilk sözcüğünün kökünü başlıkta birlikte taşıyan sonuçlar tekrar okumaya alınır. Bu sezgisel işlem bir doğruluk garantisi değildir.
+
+Son canlı Bartın denemesinde yeni profil ve boş yanıt önbelleği kullanıldı. İlk 20 kaynak 3,35 sn, 7 dal 3,41 sn, ayıklama sonrası gözlem 12,66 sn sürdü. Restoranlar ve mekânlar seçildikten 34,96 sn sonra altı site üzerinden 14 isim gösterildi. Dört isim nelerimeshur.com, on isim menuburada.com sayfasından geldi. Diğer dört sitenin özetlerinden aday alınmadı. Çakraz, Mugada Sahili ve meşhur lezzet durakları görünmedi. Amasra Sofrası ve Ağlayan Ağaç Cafe de elendi. İşletmelerin faal olduğu veya her ismin iki sitede geçtiği doğrulanmadı. Canlı aramalarda sayfalar değişebildiğinden süre ve kapsam önceki denemeyle birebir kıyaslanamaz.
+
+Deneme dalında 309 uygulama testi, 121 Python testi, release:check ve başsız Electron kontrolleri geçti.

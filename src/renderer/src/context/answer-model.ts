@@ -5,7 +5,7 @@ import {
   TOPICS_WITHOUT_ANSWERS,
   type PageAnswers,
 } from '../../../shared/page-answers';
-import { isListedSite } from '../../../shared/site-preferences';
+import { isListedSite, siteOf } from '../../../shared/site-preferences';
 
 /** Each page costs several seconds of local model time. */
 export const MAX_ANSWER_PAGES = 6;
@@ -74,10 +74,19 @@ export function answerPages(
   blocked: readonly string[] = [],
 ): string[] {
   if (TOPICS_WITHOUT_ANSWERS.has(node.label)) return [];
-  const known = new Set(
-    map.results.filter(({ url }) => !isListedSite(url, blocked)).map((source) => source.id),
+  const hosts = new Map(
+    map.results.filter(({ url }) => !isListedSite(url, blocked)).map((s) => [s.id, siteOf(s.url)]),
   );
-  return node.resultIds.filter((id) => known.has(id)).slice(0, MAX_ANSWER_PAGES);
+  const first: string[] = [],
+    more: string[] = [];
+  const seen = new Set<string>();
+  for (const id of node.resultIds) {
+    const host = hosts.get(id);
+    if (host === undefined) continue;
+    (seen.has(host) ? more : first).push(id);
+    seen.add(host);
+  }
+  return [...first, ...more].slice(0, MAX_ANSWER_PAGES);
 }
 
 /** Text to look for on a page that names the answer. */

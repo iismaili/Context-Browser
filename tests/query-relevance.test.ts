@@ -136,3 +136,41 @@ describe('queries without a named subject', () => {
     expect(mentionsQuery('en iyi', [item('Başka')])).toBe(true);
   });
 });
+
+it('uses one scoped follow-up and keeps original results on failure', async () => {
+  const original = ['a', 'a', 'b', 'c', 'd', 'e'].map((site, i) => ({
+    title: 'Ankara yemek tarifleri ' + i,
+    url: 'https://' + site + '.example/' + i,
+  }));
+  for (const fail of [false, true]) {
+    const calls: string[] = [];
+    const provider = new SearxngSearchProvider({
+      getBaseUrl: () => 'http://127.0.0.1:8888',
+      fetchImpl: (url) => {
+        const query = new URL(url).searchParams.get('q') ?? '';
+        calls.push(query);
+        if (calls.length <= 2)
+          return Promise.resolve(
+            Response.json({
+              results: original.slice(0, 5).concat({ ...original[5]!, title: 'Ankara gezi' }),
+            }),
+          );
+        return Promise.resolve(
+          fail
+            ? new Response('', { status: 503 })
+            : Response.json({
+                results: [
+                  { title: 'Bursa yemek tarifleri', url: 'https://bad.example' },
+                  { title: 'Ankara yemek tarifleri', url: 'https://new.example' },
+                ],
+              }),
+        );
+      },
+    });
+    const sources = await provider.search("Ankara'da ne yenir?");
+    expect(calls).toHaveLength(3);
+    expect(sources).toHaveLength(6);
+    expect(sources.some((s) => s.url.includes('bad.example'))).toBe(false);
+    expect(sources.some((s) => s.url.includes('new.example'))).toBe(!fail);
+  }
+});

@@ -96,13 +96,16 @@ def is_site(name,address):
 
 def read_answers(question,topic,title,url,snippet='',read=read_page):
     source,page=load(title,url,snippet,read)
+    # A search excerpt alone cannot substantiate membership in a specific branch.
+    if source=='snippet' and topic:
+        return dict(answers=[],source=source,points=[])
     # The topic narrows the kind of answer: places to eat rather than dishes.
     asked=f'{question} (konu: {topic})' if topic else question
     blocks=select(page,question,topic)
     with MODEL_LOCK:
         labels=[name.strip(' -–—•*"“”') for name in answers(asked,blocks)]
         batch=dict(url=page['url'],title=title,labels=[n for n in labels if n and not is_site(n,page['host'])],blocks=blocks)
-        judge_batches(asked,[batch])
+        judge_batches(question,[batch],size=6,topic=topic)
     entries=grounded([batch],question)[:MAX_ANSWERS]
     rows=passages.body(page['rows'])
     names=[e['label'] for e in entries]
@@ -160,7 +163,7 @@ def cached_answers(request,ttl=KEEP):
     args=[request[k] for k in LIMITS]
     cache=Cache(CACHE,ttl)
     try:
-        return cache.get('page-answers-v2',args,lambda:read_answers(*args,read=stored_page))
+        return cache.get('page-answers-v3',args,lambda:read_answers(*args,read=stored_page))
     finally:
         cache.db.close()
 
@@ -171,6 +174,7 @@ def forget_answers(request=None):
         if request is None:
             cache.forget()
         else:
+            cache.forget('page-answers-v3',[request[k] for k in LIMITS])
             cache.forget('page-answers-v2',[request[k] for k in LIMITS])
             cache.forget('page-text-v1',[request['url']])
     finally:
