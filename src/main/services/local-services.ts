@@ -169,7 +169,15 @@ export function localServices(places: Places, ollamaPort: number): ServiceDefini
         'searx.webapp:app',
       ],
       cwd: folder,
-      env: { ...base, SEARXNG_SETTINGS_PATH: settings },
+      env: {
+        ...base,
+        SEARXNG_SETTINGS_PATH: settings,
+        // Seen from the folder it starts in: the network library of SearXNG cannot open a full
+        // path on Windows when the user's name has a letter like "ğ", and then every search fails.
+        ...(useManaged && process.platform === 'win32'
+          ? { SSL_CERT_FILE: '.venv/Lib/site-packages/certifi/cacert.pem' }
+          : {}),
+      },
       install: 'SearXNG bulunamadı. Kurulum adımları README dosyasında.',
       probe: () => probe(`${SEARCH_ORIGIN}/healthz`, (body) => body.trim() === 'OK'),
     });

@@ -73,11 +73,11 @@ async function main() {
   console.log('STATES', JSON.stringify(active.list()));
   if (active.list().some(({ state }) => state !== 'running')) throw new Error('Not running');
 
-  // Search engines may refuse the address of a build machine, so the count is only shown.
   const reply = await fetch(`${at(PORTS.search)}/search?q=ankara&format=json`);
   const found = (await reply.json()) as { results: unknown[]; unresponsive_engines: unknown[] };
   if (!reply.ok) throw new Error(`Search HTTP ${reply.status}`);
   console.log(`SEARCH ${found.results.length} results`, JSON.stringify(found.unresponsive_engines));
+  if (!found.results.length) throw new Error('Search finds nothing');
 
   const python = environmentPython(path.join(components(profile), 'engine'));
   const page = execFileSync(
