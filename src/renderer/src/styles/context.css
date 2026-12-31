@@ -695,9 +695,6 @@
 .cb-network-answer .cb-network-dot {
   fill: var(--cb-source-node);
 }
-.cb-graph-context-detail[data-reading='true'] {
-  color: var(--cb-accent);
-}
 .cb-network-answer:hover .cb-network-source-title,
 .cb-network-answer:focus-visible .cb-network-source-title,
 .cb-network-source:hover .cb-network-source-title,
@@ -2448,31 +2445,90 @@
   justify-content: space-between;
   gap: 12px;
 }
-.cb-graph-context-detail progress {
-  width: min(22vw, 180px);
-  height: 8px;
-  margin-right: 12px;
-  accent-color: var(--cb-accent);
+
+.cb-research-activity:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px;
+  margin: 6px 0;
+  border: 1px solid var(--cb-accent);
+  border-radius: 14px;
+  background: linear-gradient(105deg, var(--cb-soft), var(--cb-panel));
+  color: var(--cb-ink);
+  font-size: 14px;
+}
+.cb-research-dial {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 3px solid var(--cb-line);
+  border-top-color: var(--cb-accent);
+  border-right-color: var(--cb-secondary);
+  background: radial-gradient(circle, var(--cb-accent) 0 3px, transparent 4px);
+}
+.cb-research-info {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cb-research-activity progress {
+  width: min(24%, 230px);
+  accent-color: var(--cb-secondary);
+  height: 12px;
+}
+@media (max-width: 680px) {
+  .cb-research-activity:not([hidden]) {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 8px;
+  }
+  .cb-research-info {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .cb-research-activity progress {
+    margin-left: auto;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .cb-graph-context-detail[data-reading='true']::before {
-    content: '';
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    margin-right: 8px;
-    background: currentColor;
-    border-radius: 50%;
-    animation: cb-working 1.2s ease-in-out infinite alternate;
+  .cb-research-dial {
+    animation: cb-spin-dial 1s linear infinite;
   }
-  @keyframes cb-working {
+  .cb-graph-host[data-busy='true'] .cb-network-vertex[data-active='true'] .cb-network-ring {
+    transform-box: fill-box;
+    transform-origin: center;
+    stroke: var(--cb-accent);
+    stroke-width: 3px;
+    animation: cb-radiate 1.65s ease-out infinite;
+    pointer-events: none;
+  }
+  .cb-graph-host[data-busy='true'] .cb-network-edge[data-active='true'][data-visible='true'] {
+    stroke-dasharray: 8 6;
+    stroke: var(--cb-secondary);
+    animation: cb-flow 1s linear infinite;
+  }
+  @keyframes cb-spin-dial {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes cb-flow {
+    to {
+      stroke-dashoffset: -28;
+    }
+  }
+  @keyframes cb-radiate {
     from {
-      opacity: 0.35;
-      transform: scale(0.7);
+      transform: scale(0.9);
+      opacity: 0.9;
     }
     to {
-      opacity: 1;
-      transform: scale(1.2);
+      transform: scale(1.7);
+      opacity: 0;
     }
   }
 }

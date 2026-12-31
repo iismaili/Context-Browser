@@ -566,6 +566,18 @@ export function mountMapView(
     );
   }
   const graphHost = el('div', 'cb-graph-host');
+  // Keep the live indicator mounted across graph rebuilds and expanded mode.
+  const activity = el('div', 'cb-research-activity');
+  activity.setAttribute('role', 'status');
+  activity.setAttribute('aria-atomic', 'true');
+  const dial = el('span', 'cb-research-dial');
+  dial.setAttribute('aria-hidden', 'true');
+  const action = el('strong');
+  const info = el('span', 'cb-research-info');
+  const meter = el('progress');
+  meter.setAttribute('aria-label', 'Araştırma ilerlemesi');
+  activity.append(dial, action, info, meter);
+  graphHost.append(activity);
   const openStatus = el('p', 'cb-map-open-status');
   openStatus.setAttribute('role', 'status');
   const contextDetail = el('p', 'cb-graph-context-detail');
@@ -670,20 +682,37 @@ export function mountMapView(
       graphMode === 'contexts' && node ? (state.answers?.points ?? null) : null,
       state.sites.blocked,
     );
+    const reading = state.answers?.status === 'reading' ? state.answers : null;
+    const check = reading?.checking;
+    const filtering = state.leftOut?.checking;
+    const task = filtering
+      ? 'Kaynaklar inceleniyor'
+      : check
+        ? 'Adaylar doğrulanıyor'
+        : reading
+          ? 'Sayfalar okunuyor'
+          : all?.running
+            ? 'Konular araştırılıyor'
+            : state.summary?.status === 'writing'
+              ? 'Özet hazırlanıyor'
+              : '';
+    const countDone = check?.done ?? reading?.read ?? all?.done;
+    const total = check?.total ?? reading?.total ?? all?.total;
+    const measured = !filtering && (reading || all?.running) && total && countDone !== undefined;
+    activity.hidden = !task;
+    graphHost.dataset['busy'] = String(Boolean(task));
+    if (task) {
+      action.textContent = task;
+      const label = filtering ? map.query : check?.label || node?.label || map.query;
+      info.textContent = measured ? `${countDone}/${total} · ${label}` : label;
+      info.title = label;
+      if (measured) {
+        meter.max = total;
+        meter.value = countDone;
+      } else meter.removeAttribute('value');
+    }
     contextDetail.hidden = graphMode !== 'contexts' || !detail;
     contextDetail.textContent = detail;
-    const phase = state.answers?.checking;
-    contextDetail.dataset['phase'] = phase ? 'checking' : 'reading';
-    if (node && state.answers?.status === 'reading') {
-      const bar = document.createElement('progress');
-      bar.max = phase?.total ?? state.answers.total;
-      bar.value = phase?.done ?? state.answers.read;
-      bar.setAttribute('aria-label', phase ? 'Aday kontrolü' : 'Sayfa okuma');
-      contextDetail.prepend(bar);
-    }
-    contextDetail.dataset['reading'] = String(
-      node ? state.answers?.status === 'reading' : all?.running === true,
-    );
     readAll.hidden =
       graphMode !== 'contexts' || Boolean(node) || !all || (!all.running && all.done === all.total);
     readAll.textContent = all?.running ? 'Okumayı durdur' : 'Tüm konuları oku';
@@ -753,7 +782,8 @@ export function mountMapView(
         el.getAttribute('data-key'),
       ),
     );
-    graphHost.replaceChildren(network.element);
+    graphHost.querySelector('.cb-network')?.remove();
+    graphHost.append(network.element);
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       let delay = 0;
       for (const item of graphHost.querySelectorAll('.cb-network-answer')) {
