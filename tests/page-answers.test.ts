@@ -5,6 +5,7 @@ import {
   createPageAnswers,
 } from '../src/main/context-integration/page-answers';
 import {
+  supportingSites,
   answerIdentity,
   answerPages,
   answerQuery,
@@ -363,6 +364,47 @@ describe('answers in the graph', () => {
     await offline.toggleReadAll(map.id);
     expect(calls).toEqual(['src_1']);
     expect(offline.getState().readAll?.running).toBe(false);
+  });
+
+  it('publishes first evidence while reading and promotes a matching second site', async () => {
+    const replies: ((value: Outcome<PageAnswers>) => void)[] = [];
+    const controller = await open(() => new Promise((resolve) => replies.push(resolve)));
+    controller.selectNode(map.id, 'node_1');
+    replies[0]!({ ok: true, data: page('Tek', 'Güneş Müzesi') });
+    await vi.waitFor(() => expect(controller.getState().answers?.read).toBe(1));
+    const partial = controller.getState().answers!;
+    expect(partial.status).toBe('reading');
+    expect(partial.answers).toHaveLength(2);
+    replies[1]!({ ok: true, data: page('GÜNEŞ MÜZESİ') });
+    await vi.waitFor(() => expect(controller.getState().answers?.status).toBe('done'));
+    const final = controller.getState().answers!.answers;
+    expect(final[0]?.label).toBe('Güneş Müzesi');
+    expect(supportingSites(map, final[0]!)).toHaveLength(2);
+    expect(buildAnswerNetwork(map, map.nodes[0]!, final).vertices[2]?.detail).toBe(
+      '2 sitede eşleşti',
+    );
+    expect(partial.answers[1]?.sourceIds).toHaveLength(1);
+  });
+
+  it('does not treat excerpts, close spellings, repeated hosts or syndicated quotes as confirmation', () => {
+    const first = mergeAnswers([], 'src_1', page('Kaya'));
+    const count = (next: PageAnswers, data = map) =>
+      supportingSites(data, mergeAnswers(first, 'src_2', next)[0]!).length;
+    expect(count({ ...page('Kaya'), source: 'snippet' })).toBe(1);
+    expect(
+      count(page('Kaya'), {
+        ...map,
+        results: [source('src_1'), { ...source('src_2'), url: 'https://blog.src1.example/y' }],
+      }),
+    ).toBe(1);
+    const copy = page('Kaya');
+    copy.answers[0]!.quote =
+      'Kaya hakkında başka bir internet sitesinden alınan uzun bir kopya metin.';
+    const both = mergeAnswers(mergeAnswers([], 'src_1', copy), 'src_2', copy);
+    expect(supportingSites(map, both[0]!)).toHaveLength(1);
+    const near = mergeAnswers(mergeAnswers([], 'src_1', page('Kayada')), 'src_2', page('Kayata'));
+    expect(near).toHaveLength(1);
+    expect(supportingSites(map, near[0]!)).toHaveLength(1);
   });
 
   it('pauses when the user leaves and continues with the next page', async () => {

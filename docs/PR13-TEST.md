@@ -43,3 +43,15 @@ Genel alaka filtresinin dar başlıkları kaybetmesini önlemek için aynı dald
 Son canlı Bartın denemesinde yeni profil ve boş yanıt önbelleği kullanıldı. İlk 20 kaynak 3,35 sn, 7 dal 3,41 sn, ayıklama sonrası gözlem 12,66 sn sürdü. Restoranlar ve mekânlar seçildikten 34,96 sn sonra altı site üzerinden 14 isim gösterildi. Dört isim nelerimeshur.com, on isim menuburada.com sayfasından geldi. Diğer dört sitenin özetlerinden aday alınmadı. Çakraz, Mugada Sahili ve meşhur lezzet durakları görünmedi. Amasra Sofrası ve Ağlayan Ağaç Cafe de elendi. İşletmelerin faal olduğu veya her ismin iki sitede geçtiği doğrulanmadı. Canlı aramalarda sayfalar değişebildiğinden süre ve kapsam önceki denemeyle birebir kıyaslanamaz.
 
 Deneme dalında 309 uygulama testi, 121 Python testi, release:check ve başsız Electron kontrolleri geçti.
+
+## Aşamalı sonuçlar ve siteler arası ad karşılaştırması
+
+Önceki sürümde her sayfa tamamlandığında grafiğe cevaplar ekleniyor, aynı yayıncının farklı sayfaları ayrı kaynak sayılabiliyordu. Okuma sırasında artık taranan sayfa sayısı, cevap sayısı ve birden fazla sitede eşleşen ad sayısı güncellenir. Eşleşen adlar öne taşınır. Kaynakları incelemek için grafiğin üstündeki ada tıklanabilir. Yeni arama isteği, IPC kanalı veya kalıcı veri alanı eklenmedi.
+
+Karşılaştırma, dal için okunmuş sayfalardan modelin kabul ettiği adlarla sınırlı. Türkçe büyük/küçük harf, boşluk ve noktalama farkları giderilir. Yakın yazımlar grafikte gruplanabilir ama tek başına eşleşme oluşturmaz. Arama özeti, aynı alan adı, görülen ana alanın alt alanı ve adın kendisinden en az 32 karakter uzun aynı normalize alıntı yeni destek sayılmaz. Farklı alan adları bağımsız yayıncı veya aynı fiziksel işletme garantisi vermez. Adres, güncel faaliyet ve özellikler doğrulanmaz.
+
+### Canlı ölçüm
+
+SearXNG, Qwen 2.5 7B, ayrı Electron profili ve boş cevap önbelleği ile “Bartın'da ne yenir?” arandı. İlk 20 sonuç 1,83 sn, sekiz dal 1,90 sn, genel ayıklama sonrası gözlem 14,66 sn sürdü. Ayıklama tamamlandıktan sonra restoran dalına tıklandı. İlk dört ad 9,36 sn içinde göründü. Altı sayfanın değerlendirmesi 35,18 sn sürdü. nelerimeshur.com dört, menuburada.com on ad üretti. İki sitede birden eşleşen ad bulunmadı. Önceki 34,96 sn ölçümü ayrı bir canlı koşudur. İlk cevabın önceki süresi kaydedilmedi.
+
+Kontrollü testte ilk sayfanın cevabı diğer sayfa beklenirken görüldü. İkinci site aynı adı verince eşleşme sayısı ve sıralama değişti. Özetler, alt alan adları, uzun kopya alıntılar ve benzer yazımlar ayrıca sınandı.

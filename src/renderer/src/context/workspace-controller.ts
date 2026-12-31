@@ -477,14 +477,19 @@ export class ContextWorkspaceController {
         done: read.filter((state) => state.status === 'done').length,
         total: topics.length,
       },
-      highlights: highlightAnswers(read),
+      highlights: highlightAnswers(read, map),
     };
   }
 
   private evidence(map: ContextMap): Evidence[] {
     const topics = map.nodes.map((node) => this.answers.get(`${map.id}:${node.id}`));
     const read = topics.flatMap((topic) => topic ?? []);
-    return summaryEvidence(this.relevant(map), read, highlightAnswers(read), this.sites.blocked);
+    return summaryEvidence(
+      this.relevant(map),
+      read,
+      highlightAnswers(read, map),
+      this.sites.blocked,
+    );
   }
 
   private summaryState(
@@ -866,7 +871,7 @@ export class ContextWorkspaceController {
         queue: state.queue.slice(1),
         failed: result.ok ? state.failed : [...state.failed, sourceId],
         answers: result.ok
-          ? mergeAnswers(state.answers, sourceId, result.data, map.query)
+          ? mergeAnswers(state.answers, sourceId, result.data, map.query, map)
           : state.answers,
         points:
           result.ok && result.data.points.length > 0

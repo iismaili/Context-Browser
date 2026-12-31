@@ -1,5 +1,5 @@
 import type { ContextMap, MapNode } from '../../../shared/context-contracts';
-import { MAX_SHOWN_ANSWERS, type TopicAnswer } from './answer-model';
+import { supportingSites, MAX_SHOWN_ANSWERS, type TopicAnswer } from './answer-model';
 
 export const NETWORK_WIDTH = 1000;
 export const NETWORK_HEIGHT = 650;
@@ -114,7 +114,6 @@ export function buildNetwork(map: ContextMap): NetworkModel {
 }
 
 export const answerKey = (id: string) => `answer:${id}`;
-const siteOf = (url: string) => new URL(url).hostname.replace(/^www\./, '');
 
 /** One context opened up: its answers around it, with the query as the way back. */
 export function buildAnswerNetwork(
@@ -135,21 +134,16 @@ export function buildAnswerNetwork(
     // Alternate sides so the best supported answers share the top rows.
     const direction = index % 2 === 0 ? 1 : -1;
     const count = direction === 1 ? perSide : shown.length - perSide;
-    const first = map.results.find((source) => source.id === answer.sourceIds[0]);
+    const sites = supportingSites(map, answer);
     vertices.push({
       key: answerKey(answer.id),
       id: answer.id,
       kind: 'answer',
       label: answer.label,
-      detail:
-        answer.sourceIds.length > 1
-          ? `${answer.sourceIds.length} kaynak`
-          : first
-            ? siteOf(first.url)
-            : '',
+      detail: sites.length > 1 ? `${sites.length} sitede eşleşti` : (sites[0] ?? 'Arama özeti'),
       x: rounded(center.x + direction * ANSWER_OFFSET),
       y: rounded(center.y + (Math.floor(index / 2) - (count - 1) / 2) * row),
-      radius: answer.sourceIds.length > 1 ? 8.5 : 6,
+      radius: sites.length > 1 ? 8.5 : 6,
     });
     edges.push({ from: key, to: answerKey(answer.id), kind: 'source' });
   }

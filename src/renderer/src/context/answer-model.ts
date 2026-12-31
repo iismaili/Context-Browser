@@ -19,6 +19,8 @@ export interface TopicAnswer {
   quotes: Record<string, string>;
   /** Pages naming this answer, in reading order. */
   sourceIds: string[];
+  /** Full-page labels only. A loose spelling match alone cannot corroborate a name. */
+  pageLabels?: Record<string, string>;
 }
 
 export interface TopicAnswers {
@@ -103,29 +105,73 @@ function betterQuote(known: TopicAnswer, quote: string): string {
     : known.quote;
 }
 
+const exactName = (name: string) =>
+  name
+    .normalize('NFC')
+    .toLocaleLowerCase('tr')
+    .replace(/[^\p{L}\p{N}]/gu, '');
+
+/** Count distinct hosts for this exact name. Collapse subdomains and copied long passages. */
+export function supportingSites(map: ContextMap, answer: TopicAnswer): string[] {
+  const hosts: string[] = [];
+  const seen = new Set<string>();
+  for (const id of answer.sourceIds) {
+    const label = answer.pageLabels?.[id];
+    if (!label || exactName(label) !== exactName(answer.label)) continue;
+    const host = siteOf(map.results.find((s) => s.id === id)?.url ?? '');
+    if (
+      !host ||
+      isListedSite('https://' + host, hosts) ||
+      hosts.some((h) => h.endsWith('.' + host))
+    )
+      continue;
+    const passage = exactName(answer.quotes[id] ?? '');
+    if (passage.length >= exactName(label).length + 32) {
+      if (seen.has(passage)) continue;
+      seen.add(passage);
+    }
+    hosts.push(host);
+  }
+  return hosts;
+}
+
 /** Spelling variants such as "Pumpum" and "Pum Pum" count as one answer; best supported first. */
 export function mergeAnswers(
   current: readonly TopicAnswer[],
   sourceId: string,
   page: PageAnswers,
   query = '',
+  map?: ContextMap,
 ): TopicAnswer[] {
   const merged = new Map(current.map((answer) => [answer.id, answer]));
   for (const { label, quote } of page.answers) {
     const id = answerIdentity(label, query);
     if (!id) continue;
     const known = merged.get(id);
+    const pageLabels =
+      page.source === 'page'
+        ? { ...known?.pageLabels, [sourceId]: label }
+        : (known?.pageLabels ?? {});
     if (!known)
-      merged.set(id, { id, label, quote, quotes: { [sourceId]: quote }, sourceIds: [sourceId] });
+      merged.set(id, {
+        id,
+        pageLabels,
+        label,
+        quote,
+        quotes: { [sourceId]: quote },
+        sourceIds: [sourceId],
+      });
     else if (!known.sourceIds.includes(sourceId))
       merged.set(id, {
         ...known,
+        pageLabels,
         quote: betterQuote(known, quote),
         quotes: { ...known.quotes, [sourceId]: quote },
         sourceIds: [...known.sourceIds, sourceId],
       });
   }
-  return [...merged.values()].sort((a, b) => b.sourceIds.length - a.sourceIds.length);
+  const count = (a: TopicAnswer) => (map ? supportingSites(map, a).length : a.sourceIds.length);
+  return [...merged.values()].sort((a, b) => count(b) - count(a));
 }
 
 /** A search for one answer that keeps the place asked about: "bartın Pirinçli Mantı". */
@@ -164,7 +210,7 @@ export function answersAsText(
 export const MAX_HIGHLIGHTS = 10;
 
 /** Answers named by at least two different pages, gathered from all topics of a map. */
-export function highlightAnswers(topics: readonly TopicAnswers[]): TopicAnswer[] {
+export function highlightAnswers(topics: readonly TopicAnswers[], map: ContextMap): TopicAnswer[] {
   const merged = new Map<string, TopicAnswer>();
   for (const answer of topics.flatMap((topic) => topic.answers)) {
     const known = merged.get(answer.id);
@@ -174,6 +220,7 @@ export function highlightAnswers(topics: readonly TopicAnswers[]): TopicAnswer[]
         ? {
             ...known,
             quote: betterQuote(known, answer.quote),
+            pageLabels: { ...answer.pageLabels, ...known.pageLabels },
             quotes: { ...answer.quotes, ...known.quotes },
             sourceIds: [...new Set([...known.sourceIds, ...answer.sourceIds])],
           }
@@ -181,8 +228,8 @@ export function highlightAnswers(topics: readonly TopicAnswers[]): TopicAnswer[]
     );
   }
   return [...merged.values()]
-    .filter((answer) => answer.sourceIds.length > 1)
-    .sort((a, b) => b.sourceIds.length - a.sourceIds.length)
+    .filter((answer) => supportingSites(map, answer).length > 1)
+    .sort((a, b) => supportingSites(map, b).length - supportingSites(map, a).length)
     .slice(0, MAX_HIGHLIGHTS);
 }
 
@@ -198,13 +245,14 @@ export function overviewText(readAll: ReadAllState): string {
   return readAll.done > 0 ? `${readAll.done}/${readAll.total} konu okundu.` : '';
 }
 
-export function answersText(node: MapNode, state: TopicAnswers | null): string {
+export function answersText(node: MapNode, state: TopicAnswers | null, map: ContextMap): string {
   if (!state) return `${node.label} · ${node.description}`;
-  const found = `${state.answers.length} cevap`;
+  const supported = state.answers.filter((a) => supportingSites(map, a).length > 1).length;
+  const found = `${state.answers.length} cevap · ${supported} çok kaynaklı`;
   const skipped = state.failed.length > 0 ? ` · ${state.failed.length} sayfa okunamadı` : '';
   switch (state.status) {
     case 'reading':
-      return `${node.label} · Sayfalar okunuyor (${state.read + 1}/${state.total})… ${found}`;
+      return `${node.label} · ${state.read ? 'Kaynaklar karşılaştırılıyor' : 'İlk cevap aranıyor'} (${state.read}/${state.total})… ${found}`;
     case 'paused':
       return `${node.label} · Okuma duraklatıldı. ${found}`;
     case 'unavailable':

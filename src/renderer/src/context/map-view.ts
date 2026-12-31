@@ -2,7 +2,13 @@ import type { ContextMap } from '../../../shared/context-contracts';
 import { MAX_QUESTION_LENGTH } from '../../../shared/map-question';
 import { isInformativeQuote } from '../../../shared/page-answers';
 import { isListedSite, siteOf, type SitePreference } from '../../../shared/site-preferences';
-import { answersText, overviewText, passageOf, type TopicAnswer } from './answer-model';
+import {
+  supportingSites,
+  answersText,
+  overviewText,
+  passageOf,
+  type TopicAnswer,
+} from './answer-model';
 import type { MapSummary } from './summary-model';
 import { filterNodes, filterSources, MAX_SOURCE_FILTER_LENGTH } from './map-model';
 import { mountComparison } from './comparison-view';
@@ -463,8 +469,8 @@ export function mountMapView(
     shownHighlights = key;
     const focused = highlights.contains(document.activeElement) ? openAnswer : null;
     const chips = items.map((item) => {
-      const chip = btn('cb-highlight', `${item.label} · ${item.sourceIds.length}`);
-      chip.title = `${item.sourceIds.length} sayfada geçiyor`;
+      const chip = btn('cb-highlight', `${item.label} · ${supportingSites(map, item).length}`);
+      chip.title = `${supportingSites(map, item).length} sitede geçiyor`;
       chip.setAttribute('aria-expanded', String(item.id === openAnswer));
       chip.addEventListener('click', () => {
         openAnswer = item.id === openAnswer ? null : item.id;
@@ -475,7 +481,7 @@ export function mountMapView(
       return chip;
     });
     const row = el('div', 'cb-highlight-row');
-    row.append(el('span', 'cb-highlight-title', 'Öne çıkanlar'), ...chips);
+    row.append(el('span', 'cb-highlight-title', 'Birden fazla sitede geçenler'), ...chips);
     const picked = items.find((item) => item.id === openAnswer);
     highlights.replaceChildren(row);
     if (picked) {
@@ -622,13 +628,18 @@ export function mountMapView(
     derive.hidden = graphMode !== 'contexts' || !node;
     derive.disabled = !state.canDerive || !node;
     const all = state.readAll;
-    const detail = node ? answersText(node, state.answers) : all ? overviewText(all) : '';
+    const detail = node ? answersText(node, state.answers, map) : all ? overviewText(all) : '';
     renderSummary(graphMode === 'contexts' && !node ? state.summary : null);
     summarize.hidden = graphMode !== 'contexts' || Boolean(node) || !state.canSummarize;
     summarize.textContent = state.canSummarize === 'again' ? 'Özeti yenile' : 'Özetle';
     split.hidden = !state.canSplit;
     split.setAttribute('aria-pressed', String(state.split));
-    renderHighlights(state.highlights, graphMode === 'contexts' && !node);
+    renderHighlights(
+      node
+        ? (state.answers?.answers ?? []).filter((a) => supportingSites(map, a).length > 1)
+        : state.highlights,
+      graphMode === 'contexts',
+    );
     renderPoints(
       graphMode === 'contexts' && node ? (state.answers?.points ?? null) : null,
       state.sites.blocked,
