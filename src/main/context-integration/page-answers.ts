@@ -1,3 +1,4 @@
+import { matchesBroadTopic } from '../context-engine/topics';
 import { randomUUID } from 'node:crypto';
 import type { ContextEngine, FetchLike } from '../context-engine';
 import { foldTurkish, planQuery } from '../context-engine/query-relevance';
@@ -232,7 +233,34 @@ export function createSummary(options: {
 /** A page about a narrower, corroborated branch can lack the root question's wording. */
 function retainSupportedBranches(map: ContextMap, verdict: RelevanceVerdict): RelevanceVerdict {
   const plan = planQuery(map.query);
-  if (!plan.subject) return verdict;
+  if (!plan.subject) {
+    const term = foldTurkish(map.query.trim());
+    if (!/^[\p{L}\p{N}]{3,}$/u.test(term)) return verdict;
+    const off = verdict.off.filter((id) => {
+      const page = map.results.find((s) => s.id === id);
+      if (
+        page &&
+        foldTurkish(page.title)
+          .split(/[^\p{L}\p{N}]+/u)
+          .includes(term)
+      ) {
+        const address = new URL(page.url);
+        if (
+          address.pathname === '/' &&
+          address.hostname.replace(/^www\./, '').split('.')[0] === term
+        )
+          return false;
+      }
+      return (
+        !page ||
+        !map.nodes.some(
+          (node) =>
+            node.resultIds.includes(id) && matchesBroadTopic(map.query, node.label, page.title),
+        )
+      );
+    });
+    return { off };
+  }
   const subject = plan.subject;
   const phrase = foldTurkish(askedQuestion(map))
     .replace(/[^\p{L}\p{N}]+/gu, ' ')

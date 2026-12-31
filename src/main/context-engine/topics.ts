@@ -247,3 +247,15 @@ export function shortTitle(title: string, maxLength = 42): string {
   const cut = clean.slice(0, maxLength);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 12)).trim()}…`;
 }
+
+/** Single-word browsing has no intent constraint. Require both the exact subject
+ * and the branch term in the title to keep a directory page in its branch. */
+export function matchesBroadTopic(query: string, label: string, title: string): boolean {
+  const subject = foldTurkish(query.trim());
+  if (!/^[\p{L}\p{N}]{3,}$/u.test(subject) || label.endsWith(' siteleri')) return false;
+  const stem = words(label)[0]?.slice(0, 5);
+  const tokens = words(title);
+  return (
+    !!stem && stem.length >= 4 && tokens.includes(subject) && tokens.some((t) => t.startsWith(stem))
+  );
+}

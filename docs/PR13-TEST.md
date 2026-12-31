@@ -75,3 +75,11 @@ Ayrı Electron profili ve boş yanıt önbelleği, Qwen 2.5 7B. İlk 20 sonuç 1
 - Türkan Hanımın Yeri — [İlçemde](https://ilcemde.com/kafe/bartin/amasra/turkan-hanimin-yeri/)
 - Pizza House Bartın — [Yemekle](https://www.yemekle.com/en/bartin/kopru/restoran/pizza-house-bartin-kemer-kopru-bartin)
 - Ece Cafeterya — [Restaurant Guru](https://restaurantguru.com/Ece-Cafeterya-Bartin)
+
+## Tek kelimelik sorgularda yayın çeşitliliği
+
+İlk arama tek kelimeyse başlığında hem arama sözcüğü hem dal terimi bulunan gruplar incelenir. Aynı sitenin tekrar ettiği sayfaların yerini farklı sitelerden sonuçlar alabilir. SearXNG üzerinde sorgu ve hazır kategori adıyla en fazla bir ek istek yapılır. Süre sınırı üç saniyedir. Arama başarısız olursa ilk liste korunur. Ek sitelerin ana sayfaları önceliklidir. Genel sınır 20 sonuç olarak korunur. Ad çıkarılmayan Haberler gibi gruplar da bu aramaya katılır.
+
+Alaka filtresi tek kelimelik aramada başlığında hem konu hem dalı taşıyan sayfaları ve adresi ile başlığı sorguyla eşleşen ana sayfaları korur. Dar sorgularda bu koruma uygulanmaz. Sayfaların aynı ada sahip farklı konuları ele alma ihtimali vardır.
+
+Canlı Electron denemesinde “bartın” sorgusu 1,40 saniyede ilk grafiği verdi. 10,84 saniyede filtreleme bitti. 20 sonuçtan 18 tanesi görünür kaldı. Haberler dalında altı farklı site korundu. Yayıncı listesi arama sağlayıcısına göre değişebilir. Tüm yerel yayıncıların bulunacağı garanti edilmez.

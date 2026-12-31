@@ -1,6 +1,6 @@
 import { siteOf } from '../../shared/site-preferences';
 import { TOPICS_WITHOUT_ANSWERS } from '../../shared/page-answers';
-import { groupByTopic } from './topics';
+import { groupByTopic, matchesBroadTopic } from './topics';
 import { foldTurkish, planQuery, rankByRelevance } from './query-relevance';
 import { createHash } from 'node:crypto';
 import {
@@ -333,6 +333,9 @@ export class SearxngSearchProvider implements SearchProvider {
     const candidates =
       plan.queries.length > 1 ? normalizeProviderResults(ranked, MAX_SEARCH_RESULTS) : ranked;
     const sources = normalizeProviderResults(candidates, maxResults, query);
+    if (!plan.subject && /^[\p{L}\p{N}]{3,}$/u.test(query.trim()) && sources.length >= 6) {
+      return this.expandBroadTopic(baseUrl, query.trim(), sources, options);
+    }
     const subject = plan.subject;
     if (!subject || sources.length < 6 || options.signal?.aborted) return sources;
     const name = plan.queries[0]
@@ -406,6 +409,72 @@ export class SearxngSearchProvider implements SearchProvider {
       return normalizeProviderResults(sources, maxResults);
     }
     return sources;
+  }
+
+  /** A single bounded follow-up for a branch dominated by repeated sites.
+   * Use only the query and a built-in topic, never text supplied by a page. */
+  private async expandBroadTopic(
+    baseUrl: string,
+    query: string,
+    sources: Source[],
+    options: SearchQueryOptions,
+  ): Promise<Source[]> {
+    const { groups } = groupByTopic(query, sources, MAX_CONTEXT_NODES);
+    const repeats = (members: readonly number[]) => {
+      const seen = new Set<string>();
+      return members.filter((i) => {
+        const host = siteOf(sources[i]?.url ?? '');
+        if (seen.has(host)) return true;
+        seen.add(host);
+        return false;
+      });
+    };
+    const topic = groups
+      .filter((g) =>
+        g.members.some((i) => matchesBroadTopic(query, g.label, sources[i]?.title ?? '')),
+      )
+      .sort((a, b) => repeats(b.members).length - repeats(a.members).length)[0];
+    if (!topic) return sources;
+    const slots = repeats(topic.members).reverse();
+
+    // Reclaim only repeated sites, keeping at least one page in every group.
+    const unique = topic.members.length - slots.length;
+    for (const g of groups) {
+      if (g !== topic) slots.push(...repeats(g.members).reverse());
+    }
+    const limit = Math.min(slots.length, 8 - unique);
+    if (limit <= 0) return sources;
+    let raw: RawProviderResultItem[];
+    try {
+      raw = await this.fetchCandidates(baseUrl, query + ' ' + topic.label.toLocaleLowerCase('tr'), {
+        ...options,
+        timeoutMs: Math.min(options.timeoutMs ?? this.defaultTimeoutMs, 3000),
+      });
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      return sources;
+    }
+    const sites = new Set(sources.map((s) => siteOf(s.url)));
+    const additions = normalizeProviderResults(raw, MAX_SEARCH_RESULTS, query)
+      .filter(
+        (s) =>
+          matchesBroadTopic(query, topic.label, s.title) &&
+          groupByTopic(query, [s], MAX_CONTEXT_NODES).groups[0]?.label === topic.label,
+      )
+      .sort(
+        (a, b) => Number(new URL(b.url).pathname === '/') - Number(new URL(a.url).pathname === '/'),
+      );
+    let index = 0;
+    for (const item of additions) {
+      const host = siteOf(item.url);
+      if (!host || sites.has(host)) continue;
+      const slot = slots[index];
+      if (index >= limit || slot === undefined) break;
+      sources[slot] = item;
+      sites.add(host);
+      index++;
+    }
+    return index ? normalizeProviderResults(sources, sources.length) : sources;
   }
 
   private async fetchCandidates(

@@ -83,3 +83,4 @@ Ayrıntı: [R08-UNIFIED-TOOLBAR.md](R08-UNIFIED-TOOLBAR.md).
 - [x] Dal okunurken siteler arası ad eşleşmelerini ve ilerlemeyi göster. İlk cevap ve tamamlanma sürelerini [kaydet](../../docs/PR13-TEST.md).
 - [x] Aday bazlı yerel ek arama, ikinci kaynak kanıtı, hareket tercihlerine duyarlı düğüm geçişi ve ilerleme göstergesi [denendi](../../docs/PR13-TEST.md).
 - [x] Kaynak ayıklama, okuma ve aday kontrolü için grafikte canlı durum şeridi, hareketli bağlantılar ve aktif düğüm halkası. Büyütülmüş görünüm ve azaltılmış hareket Electron'da kontrol edildi.
+- [x] Tek kelimelik aramalarda tekrar eden siteleri çeşitlendir ve eşleşen konu sayfalarını koru. Haberler dalı canlı denemesi [raporlandı](../../docs/PR13-TEST.md).

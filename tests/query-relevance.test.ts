@@ -174,3 +174,39 @@ it('uses one scoped follow-up and keeps original results on failure', async () =
     expect(sources.some((s) => s.url.includes('new.example'))).toBe(!fail);
   }
 });
+
+it('diversifies a broad topic using different publishers and keeps a fallback on timeout', async () => {
+  const first = Array.from({ length: 6 }, (_, i) => ({
+    title: i === 5 ? 'Ordu Belediyesi' : 'Ordu Haberleri ' + i,
+    url: i === 5 ? 'https://ordu.bel.tr/' : 'https://a.example/' + i,
+  }));
+  const extra = [
+    { title: 'Ordu Haber', url: 'https://a.example/new' },
+    { title: 'İzmir Haber', url: 'https://other.example/' },
+    { title: 'Ordu Haberleri', url: 'https://b.example/story' },
+    { title: 'Ordu Haberleri', url: 'https://b.example/' },
+    { title: 'Ordu Son Dakika Haberleri', url: 'https://c.example/' },
+  ];
+  for (const fail of [false, true]) {
+    const calls: string[] = [];
+    const provider = new SearxngSearchProvider({
+      getBaseUrl: () => 'http://127.0.0.1:8888',
+      fetchImpl: (url) => {
+        calls.push(new URL(url).searchParams.get('q') ?? '');
+        return Promise.resolve(
+          fail && calls.length > 1
+            ? new Response('', { status: 504 })
+            : Response.json({ results: calls.length === 1 ? first : extra }),
+        );
+      },
+    });
+    const results = await provider.search('ordu');
+    expect(calls).toEqual(['ordu', 'ordu haberler']);
+    expect(results).toHaveLength(6);
+    const urls = results.map((s) => s.url);
+    expect(urls).toContain('https://ordu.bel.tr/');
+    expect(urls).not.toContain('https://other.example/');
+    expect(urls.includes('https://b.example/')).toBe(!fail);
+    expect(urls.includes('https://c.example/')).toBe(!fail);
+  }
+});
