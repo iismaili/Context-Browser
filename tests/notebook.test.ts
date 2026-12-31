@@ -48,7 +48,8 @@ describe('notebook store', () => {
       expect(store.setNote(id, ' ilk satır\r\nikinci\u0000 ')).toBe(true);
       expect(store.setNote('note_none', 'x')).toBe(false);
       store.close();
-      expect(statSync(file).mode & 0o077).toBe(0);
+      // Windows has no such bits; there the user's profile folder is private.
+      if (process.platform !== 'win32') expect(statSync(file).mode & 0o077).toBe(0);
       const reopened = new NotebookStore(file);
       expect(reopened.list().map(({ title, note }) => [title, note])).toEqual([
         ['İki', ''],
@@ -73,7 +74,8 @@ describe('notebook store', () => {
       expect(store.list().at(-1)?.title).toBe('Kayıt 0');
       expect(parseNotebook(store.list())).toEqual(store.list());
     });
-  });
+    // One synced write for each entry is slow on the disks of build machines.
+  }, 60_000);
 });
 
 describe('notebook contract', () => {
