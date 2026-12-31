@@ -200,7 +200,7 @@ Hesap veya eşitleme yoktur. Veriler bilgisayarında, Linux'ta `~/.config/Contex
 | Arama sonuç getirmiyor | İnternetini ve "Arama (SearXNG)" satırını denetle, **Yeniden başlat** düğmesine bas |
 | **Tüm konuları oku** veya **Özetle** görünmüyor | **Bağlam grafiği** düğmesine bas ve **Tüm bağlamlar** görünümüne dön |
 | Konuya tıklayınca cevap gelmiyor | "Yapay zekâ modeli (Ollama)" ve "Cevap motoru" satırlarını denetle |
-| Bir servis "Kurulu değil" diyor | [README'deki kurulum adımlarını](../README.md#yerel-servisler) uygula |
+| Bir servis "Kurulu değil" diyor | Tarayıcıyı yeniden açıp **İndir ve kur** düğmesine bas. [Kurulum rehberi](../README.md#kurulum) |
 | Servis açık ama model hazır değil | Modeli indir: `ollama pull qwen2.5:7b` (4,7 GB) |
 | Okuma çok yavaş | Hız bilgisayarına bağlıdır. Tüm konular yerine tek konu okut; okunan sayfalar 7 gün hatırlanır |
 | Sonuçlar konuyla ilgisiz | Soruyu daha açık yaz, alakasız siteyi sağ tıkla gizle |

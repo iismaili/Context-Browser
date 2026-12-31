@@ -4,7 +4,7 @@ Yerel dal `codex/pr13-selective` temel olarak `877c608` kullanıyor. Asıl çal�
 
 ## Deneme ve geri dönüş
 
-Kurulu uygulama açıkken bu klasörde `sh scripts/try-pr13.sh` çalıştırın. Her açılışta yeni bir geçici profil kullanılır. Profil kapatınca otomatik silinmez. Paket, arama ve yanıt servislerini sağlar. Deneme penceresini kapatıp kurulu Context Browser 0.6.0 penceresine dönmek yeterli. Git işlemi veya yeniden kurulum gerekmez. Bu bilgisayardaki deneme klasörü bağımlılıkları ana klasördeki node_modules bağlantısından okur. Ayrı bir kopyada derleme için önce npm ci ve npm run build:release gerekir.
+Bu klasörde `sh scripts/try-pr13.sh` çalıştırın. Deneme sürümü kalıcı bir ayrı profil kullanır. İlk açılışta kurulum kontrolünü seçin. Kurulu sürümü önceden açmak gerekmez. Ayrı bir kopyada önce npm ci ve npm run build:release gerekir.
 
 ## Bartın'da ne yenir?
 
@@ -36,7 +36,7 @@ Ayrı canlı Electron koşusunda ilk sonuçlar 1,37 sn, grafik 1,43 sn, ayıklam
 
 SearXNG, özel adı ayrıştırabildiğinde ve yayıncı tekrarları bulunduğunda en fazla bir ek arama yapabilir. Arama terimleri kullanıcının yazdığı ad ve mevcut dal başlığından gelir. Sayfa metinleri gönderilmez. Ek isteğin süresi en fazla 3,5 saniyedir. Başarısızlık halinde ilk liste korunur. Yeni adaylar aynı konuya ait olmalı ve başlıkta aranan adı taşımalıdır. En fazla üç sonuç değişir. Farklı siteler okuma sırasında önce gelir. Farklı alan adları bağımsız doğrulama garantisi vermez.
 
-Deneme başlatıcısı kurulu tarayıcının arama ve model servislerini kullanır. Yeni cevap motorunu 18767 portunda, kendi geçici önbelleğiyle başlatır ve çıkışta kapatır. Kurulu tarayıcıya, IPC sözleşmesine ve profil verilerine değişiklik uygulanmadı.
+Deneme başlatıcısı mevcut servis yöneticisini kullanır. Kurulu tarayıcıyla çakışmaması için yanıt motoru 18767 portunda ve deneme profiline ait önbellekle çalışır. Kurulu tarayıcı ve IPC sözleşmesi değişmez.
 
 Genel alaka filtresinin dar başlıkları kaybetmesini önlemek için aynı daldaki iki farklı sitede soru başlıkta geçiyorsa ve en az biri ilgili sayıldıysa, aranan adı ve dalın ilk sözcüğünün kökünü başlıkta birlikte taşıyan sonuçlar tekrar okumaya alınır. Bu sezgisel işlem bir doğruluk garantisi değildir.
 
@@ -93,3 +93,11 @@ Bağlam grafiği her konuda en fazla üç farklı siteyi öne çıkarır. Sonuç
 Canlı Electron denemesinde yeni profilde “bartın” araması 1,423 saniyede ilk bağlam grafiğini verdi. Haberler önizlemesinde üç site vardı. Dala tıkladıktan 29 ms sonra yedi site, 652 ms sonra 20 farklı site göründü. Yeniden açılması 40 ms sürdü. Bu süreler grafik verisinin gelmesini ölçer. Ana aramanın alaka kontrolü ve animasyonlar daha sonra bitebilir. Arama hizmetinin önbelleği sıfırlanmadı. Önceki denemede ilk grafik 5,949 saniye sürdü. Başlık ve alan adlarına göre 10 yerel yayın adayı görüldü. Diğer sonuçlar ulusal yayınları, haber derlemelerini ve bir dernek sayfasını da içerir. Yayıncı kimlikleri bağımsız doğrulanmadı.
 
 Ayrı bir Electron denemesinde 25 yapay site ile 20 + 5 sayfalama ve geri dönüş kontrol edildi. İzmir ve Konya birim testleri farklı konu, kısmi hata, tekrarlanan alan adı ve kamu duyurularını kapsar.
+
+## Tek tıklamalı kurulum
+
+Kurulum için yalnızca yerel bir pencere ve ona ait sınırlı komutlar kullanılır. Ana tarayıcının ve ziyaret edilen sitelerin yetkileri değişmez. Kurulacak sürümleri, yolları ve indirme adreslerini ana süreç belirler. Hazır programlar korunur. Yeni araçlar profil altında hazırlanır. Başarıdan sonra hizmet tanımları yenilenir. Bu sayede kurulumdan sonra tarayıcıyı yeniden başlatmak gerekmez.
+
+Fedora x86-64 denemesinde SearXNG arşivi gerçek bağlantıdan alındı. Temiz profil testi iptal ve yeniden deneme sonrasında tamamlandı. Ayrı arama sunucusunda “bartın” sorgusu 48 ham sonuç verdi. Ollama 0.40.26 arşivi 525.987.840 baytta kesildi ve aynı noktadan devam etti. İki arşiv de uygulamanın bütünlük denetiminden geçti. Yeni Ollama sunucusunda Qwen 2.5 7B’nin ana katmanı yerel kopyadan kullanıldı, kalan katmanlar indirildi ve model listede doğrulandı. Tam modelin sıfırdan indirildiği bir test yapılmadı.
+
+325 test ve Electron kontrolleri geçti. RPM dosyası kurulu uygulama değiştirilmeden ayrı dizine çıkarıldı. İlk denemede açılış ekranından hemen sonra otomatik kapatma beklemede kaldı. Pencere geçişinin ardından kapatıldığında ilk ve sonraki çalıştırma başarıyla tamamlandı. İkinci açılışta yalnızca ana pencere görüldü. Temiz Fedora makinesinde sistem paketi kurulumu ayrıca sınanmalıdır.

@@ -110,10 +110,11 @@ export class ServiceSupervisor {
   }
 
   /** Try again on the user's request, also after the automatic attempts gave up. */
-  async restart(id: ServiceId): Promise<void> {
+  async restart(id: ServiceId, updated?: ServiceDefinition): Promise<void> {
     const service = this.services.get(id);
     if (!service || this.stopping) return;
     await service.starting;
+    if (updated?.id === id) service.definition = updated;
     service.exits = [];
     if (service.child) await this.end(service);
     void this.ensure(service);
@@ -211,7 +212,8 @@ export class ServiceSupervisor {
         if (service.starting || service.retry || state === 'starting') return;
         const found = await definition.probe();
         if (this.stopping || service.state !== state || service.starting) return;
-        service.silent = found === 'busy' ? service.silent + 1 : 0;
+        // A live process can also stop listening entirely.
+        service.silent = found !== 'up' ? service.silent + 1 : 0;
         if (service.child) {
           if (service.silent >= MAX_SILENT_CHECKS) service.child.kill('SIGKILL');
         } else if (state === 'external') {

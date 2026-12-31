@@ -136,6 +136,17 @@ describe('local service supervisor', () => {
     expect(isAlive(pid)).toBe(false);
   });
 
+  it('recovers when the owned process stays alive but stops listening', async () => {
+    const port = await freePort();
+    const def = define(port);
+    const { becomes } = supervise(def);
+    await becomes('running');
+    const pid = await pidAt(port);
+    const real = def.probe.bind(def);
+    let misses = 6;
+    def.probe = () => (misses-- > 0 ? Promise.resolve('down') : real());
+    await vi.waitFor(async () => expect(await pidAt(port)).not.toBe(pid), { timeout: 6000 });
+  });
   it('can be stopped while a program is still starting', async () => {
     const { supervisor } = supervise(define(await freePort(), 'setInterval(()=>{},1000)'));
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -201,6 +212,22 @@ describe('finding the services', () => {
     expect(found[2]?.env['CONTEXT_AI_PORT']).toBe('11529');
     expect(found[2]?.env['CONTEXT_AI_CACHE']).toBeUndefined();
     expect(JSON.stringify(found)).not.toContain('gizli');
+  });
+
+  it('keeps preview answers managed with an isolated port and cache', () => {
+    const { put, places } = setup();
+    put('context-ai/evaluation/answer_pages.py');
+    put('bin/python3');
+    const preview = localServices(
+      { ...places, env: { ...places.env, CONTEXT_BROWSER_PREVIEW: '1' } },
+      11529,
+    );
+    expect(preview.map((s) => s.id)).toEqual(['search', 'model', 'answers']);
+    expect(preview[2]?.env).toMatchObject({
+      CONTEXT_AI_ANSWER_PORT: '18767',
+      CONTEXT_AI_CACHE: path.join(places.userData, 'answers'),
+    });
+    expect(localServices(places, 11529)[2]?.env['CONTEXT_AI_ANSWER_PORT']).toBe('8767');
   });
 
   it('uses the engine of this repository before a neighbouring copy', () => {

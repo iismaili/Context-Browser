@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Context Browser · İlk kurulum</title>
+    <link rel="stylesheet" href="./setup.css" />
+  </head>
+  <body>
+    <header>
+      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+        <path
+          d="M7 7 18 18 29 9 M18 18 9 29 M18 18 28 28"
+          fill="none"
+          stroke="#9484dc"
+          stroke-width="2"
+        />
+        <g fill="#68dbda">
+          <circle cx="7" cy="7" r="4" />
+          <circle cx="29" cy="9" r="4" />
+          <circle cx="9" cy="29" r="4" />
+          <circle cx="28" cy="28" r="4" />
+        </g>
+        <circle cx="18" cy="18" r="6" fill="#b9a6ff" /></svg
+      >Context Browser
+    </header>
+    <h1>Kurulum kontrol ediliyor</h1>
+    <p>Model bu cihazda çalışır. Web aramaları seçili arama hizmetlerine gönderilir.</p>
+    <ul></ul>
+    <section aria-live="polite">
+      <div><strong id="status">Biraz bekle…</strong><b></b></div>
+      <progress aria-label="İşlem ilerlemesi"></progress>
+      <small></small>
+    </section>
+    <footer>
+      <button id="guide">Kurulum rehberi</button><button id="later">Şimdilik geç</button
+      ><button id="start" disabled>Kontrol ediliyor</button>
+    </footer>
+  </body>
+</html>

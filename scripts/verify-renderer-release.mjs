@@ -42,6 +42,20 @@ assert(
   ),
   'Unexpected high-risk renderer sink',
 );
+const setup = await readFile(path.join(dir, '../setup.html'), 'utf8');
+assert.match(
+  setup,
+  /default-src 'none'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'/,
+);
+assert(
+  !/<script|unsafe-inline|unsafe-eval|\son\w+=/i.test(setup),
+  'Setup must not execute page scripts',
+);
+const isolated = await readFile(path.join(dir, '../preload/setup.js'), 'utf8');
+assert(
+  !/exposeInMainWorld|innerHTML|insertAdjacentHTML/.test(isolated),
+  'Setup must remain in its isolated world',
+);
 const files = await readdir(dir);
 assert(
   !files.some((file) => file.endsWith('.map') || file.includes('preview')),

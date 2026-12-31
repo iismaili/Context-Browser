@@ -24,6 +24,18 @@ export async function buildAll() {
   await mkdir(distDir, { recursive: true });
 
   await Promise.all([
+    cp(path.join(rootDir, 'src/renderer/setup.html'), path.join(distDir, 'setup.html')),
+    cp(path.join(rootDir, 'src/renderer/setup.css'), path.join(distDir, 'setup.css')),
+    esbuild.build({
+      entryPoints: [path.join(rootDir, 'src/preload/setup.ts')],
+      outfile: path.join(distDir, 'preload/setup.js'),
+      bundle: true,
+      platform: 'browser',
+      format: 'cjs',
+      target: 'chrome130',
+      external: ['electron'],
+      minify: isProd,
+    }),
     esbuild.build({
       entryPoints: [path.join(rootDir, 'src/main/index.ts')],
       outfile: path.join(distDir, 'main/index.js'),
